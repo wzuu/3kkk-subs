@@ -1,0 +1,38 @@
+{
+  "name": "bills",
+  "version": "4.0.0",
+  "description": "",
+  "scripts": {
+    "build": "tsc && vite build && node pwa.js",
+    "dev": "vite",
+    "test": "node --test tests/*.test.js",
+    "edge": "esbuild cloudflare/index.js --bundle --format=esm --target=es2022 --minify --outfile=cloudflare/bundle.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@block65/webcrypto-web-push": "^2.0.0",
+    "@fontsource-variable/inter": "^5.3.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/papaparse": "^5.5.3",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@ui-sdk/core": "0.1.0-beta.13",
+    "@ui-sdk/react": "0.1.0-beta.13",
+    "decimal.js": "^10.6.0",
+    "jose": "^6.3.1",
+    "lucide-react": "^1.96.0",
+    "papaparse": "^5.7.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^7.3.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

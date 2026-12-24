@@ -1,0 +1,9 @@
+node_modules/
+dist/
+cloudflare/bundle.mjs
+.env*
+.dev.vars*
+.wrangler/
+*.log
+*.sqlite*
+__pycache__/

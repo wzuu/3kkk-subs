@@ -1,0 +1,668 @@
+:root {
+  --safeB: max(env(safe-area-inset-bottom), 16px);
+  --safeT: max(env(safe-area-inset-top), 18px);
+  --accent: #ffce43;
+}
+:root:not(.dark):not([data-palette="Aurora"]):not([data-palette="Mint"]) {
+  --base: #fafafa;
+  --glow: #fafafa;
+}
+.appRoot {
+  padding-inline: clamp(13px, 4.7vw, 20px);
+  padding-top: var(--safeT);
+  padding-bottom: calc(var(--safeB) + 94px);
+  --shadow: 0 2px 18px #15161906, 0 1px 3px #15161904;
+}
+.appRoot:not(:has(.island)) {
+  padding-bottom: calc(var(--safeB) + 24px);
+}
+.brandHeader {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+}
+.brandHeader h1 {
+  position: static;
+  transform: none;
+  gap: 9px;
+  font-size: 21px;
+  font-weight: 730;
+}
+.brandHeader h1 img {
+  display: block;
+  width: 29px;
+  border-radius: 8px;
+}
+.appRoot .summary {
+  margin: 22px 0;
+}
+.todayLink {
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 18px;
+  background: var(--pill);
+  font-weight: 620;
+}
+.pageTitle {
+  justify-content: space-between;
+  margin-bottom: 21px;
+}
+.pageTitle h1 {
+  font-size: 31px;
+  letter-spacing: -0.04em;
+}
+.pageTitle.sub {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: var(--safeT) 0 12px;
+  margin: calc(0px - var(--safeT)) 0 8px;
+  background: color-mix(in srgb, var(--base) 85%, transparent);
+  backdrop-filter: blur(18px);
+}
+.pageTitle.sub h1,
+.panel-edit .heading h2 {
+  font-size: 18px;
+  justify-self: center;
+  justify-content: center;
+  text-align: center;
+  font-weight: 660;
+  letter-spacing: -0.02em;
+}
+button.roundGlass,
+.pageTitle button.roundGlass {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: 100%;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+button.roundGlass svg {
+  width: 21px;
+  height: 21px;
+  stroke-width: 2.15;
+}
+.pageTitle button.roundGlass {
+  background: color-mix(in srgb, var(--card) 62%, transparent);
+  border: 0;
+}
+.island {
+  position: fixed;
+  bottom: var(--safeB);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100vw - 38px), 418px);
+  height: 64px;
+  z-index: 6;
+  pointer-events: none;
+  --tab-bar-accent: var(--text);
+  --slide: 340ms cubic-bezier(0.26, 0.79, 0.27, 1);
+}
+.island .fullBar,
+.miniBar,
+.addFloat {
+  position: absolute;
+  bottom: 0;
+  pointer-events: auto;
+  transition:
+    transform var(--slide),
+    opacity 0.22s;
+}
+.island .fullBar {
+  width: calc(100% - 74px);
+  left: 0;
+  transform-origin: 31px center;
+  border-radius: 99px;
+  box-shadow: 0 5px 21px #15162113;
+}
+.island [role="tablist"] {
+  height: 64px;
+  background-color: color-mix(in srgb, var(--card) 81%, transparent);
+  backdrop-filter: blur(21px) saturate(1.35);
+  box-shadow:
+    inset 0 0 0 1px #85858d36,
+    inset 0 1px 1px #fff7;
+}
+.island [role="tab"] .truncate {
+  position: absolute;
+  clip-path: inset(50%);
+  height: 1px;
+  width: 1px;
+  overflow: hidden;
+}
+.island [role="tab"] i {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.island [role="tab"] {
+  color: var(--text);
+  opacity: 0.76;
+}
+.island [role="tab"][aria-selected="true"] {
+  opacity: 1;
+}
+.island [data-glass-highlight] {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.island sup {
+  position: absolute;
+  top: -4px;
+  right: -9px;
+  padding: 0 4px;
+  min-width: 16px;
+  border-radius: 16px;
+  background: var(--accent);
+  color: #18160a;
+  font:
+    700 10px/16px "Inter Variable",
+    sans-serif;
+}
+.island .miniBar {
+  bottom: 2px;
+  left: 0;
+  transform: scale(0.48);
+  opacity: 0;
+  pointer-events: none;
+}
+.island .addFloat,
+.island .miniBar button {
+  width: 60px;
+  height: 60px;
+  box-shadow:
+    0 6px 22px #15161917,
+    inset 0 0 0 1px #85672218;
+}
+.island .addFloat,
+.saveGlass {
+  color: #191709;
+  background: var(--accent);
+}
+.island button.addFloat {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  transition: bottom var(--slide);
+}
+.island button.addFloat svg {
+  width: 29px;
+  height: 29px;
+  stroke-width: 2;
+}
+.island.folded .fullBar {
+  transform: scale(0.16, 0.86);
+  opacity: 0;
+  pointer-events: none;
+}
+.island.folded .miniBar {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.island .miniBar svg {
+  width: 24px;
+  height: 24px;
+}
+.notice {
+  z-index: 8;
+  bottom: calc(80px + var(--safeB));
+  max-width: min(280px, calc(100% - 110px));
+  gap: 10px;
+}
+.notice button {
+  flex: none;
+}
+.menuGroup h2 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 5px 6px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.menuGroup h2 span {
+  font-size: 12px;
+  min-width: 20px;
+  padding: 2px 5px;
+  text-align: center;
+  border-radius: 20px;
+  background: var(--pill);
+}
+.menu button,
+.accountLinks button {
+  font-size: 15px;
+  font-weight: 515;
+}
+.accountLinks button {
+  width: 100%;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.identity > span {
+  font-weight: 720;
+  font-size: 21px;
+  text-transform: uppercase;
+  border-radius: 50%;
+}
+.billRow,
+.alertItem {
+  gap: 10px;
+  text-align: left;
+}
+.billRow strong,
+.alertItem strong {
+  min-width: 0;
+  flex: 1;
+  font-weight: 630;
+  overflow-wrap: anywhere;
+}
+.billRow b {
+  font-size: 14px;
+}
+.billRow .logo,
+.alertItem .logo {
+  --size: 36px;
+  flex: none;
+  border-radius: 11px;
+}
+.alertItem em {
+  background: #fff1be;
+  color: #735005;
+  padding: 2px 6px;
+  border-radius: 12px;
+  font: 600 11px system-ui;
+  margin-left: 6px;
+}
+.noReminders {
+  color: var(--muted);
+  padding: 24px 0;
+  text-align: center;
+}
+.statHead {
+  margin-bottom: 6px;
+}
+.statHead .plain button {
+  min-width: 57px;
+  font-size: 12px;
+}
+.statHead strong {
+  display: block;
+  font-size: clamp(30px, 9vw, 41px);
+  letter-spacing: -0.055em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.statHead span,
+.statHead small,
+.forecast small,
+.caption,
+.breakdown small {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.paper.forecast {
+  padding: 18px;
+}
+.forecast > div.row {
+  margin: 0;
+  align-items: center;
+}
+.forecast > .bars {
+  gap: 4px;
+}
+.forecast i {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+.breakdown .split {
+  display: flex;
+  gap: 3px;
+  height: 12px;
+  border-radius: 14px;
+  overflow: hidden;
+  margin: 17px 0;
+  background: var(--pill);
+}
+.breakdown .split i,
+.breakdown .row i {
+  background: #ffce43;
+}
+.breakdown .split i:nth-child(2),
+.breakdown .row:nth-of-type(3) i {
+  background: #8296ee;
+}
+.breakdown .split i:nth-child(3),
+.breakdown .row:nth-of-type(4) i {
+  background: #59b492;
+}
+.breakdown .row {
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  margin-top: 12px;
+}
+.breakdown .row i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.breakdown .row b {
+  margin-left: auto;
+}
+.panel-day .heading {
+  flex-direction: row-reverse;
+}
+dialog.panel-edit {
+  width: min(100vw, 456px);
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 100vw;
+  padding: 0;
+  gap: 0;
+  border-radius: 0;
+  background: var(--base);
+  overflow: clip;
+}
+.panel-edit .heading {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  padding: var(--safeT) 18px 12px;
+}
+.panel-edit .heading button {
+  overflow: clip;
+  overflow-clip-margin: 12px;
+}
+#billForm {
+  padding: 8px clamp(13px, 4.7vw, 20px) calc(var(--safeB) + 20px);
+  gap: 14px;
+  overflow-y: auto;
+  max-height: none;
+  flex: 1;
+}
+#billForm .quickBox {
+  display: grid;
+  gap: 12px;
+}
+.quickBox label {
+  font-size: 0;
+  gap: 0;
+}
+.quickBox label span {
+  position: relative;
+}
+.quickBox input:not([type="hidden"]) {
+  padding-right: 48px;
+  border-radius: 26px;
+  height: 46px;
+  background: var(--card);
+}
+.quickBox button {
+  position: absolute;
+  right: 1px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+.quickBox small {
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+.heroInput {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 4px 0;
+}
+.heroInput .logo {
+  --size: 62px;
+  border-radius: 18px;
+}
+.heroInput .logo svg {
+  width: 70%;
+  height: 70%;
+}
+.heroInput > label {
+  width: 100%;
+}
+#billForm .heroInput input {
+  background: none;
+  text-align: center;
+  border: none;
+  padding: 2px 4px;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+.heroInput .pair {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.heroInput .pair label:first-child {
+  max-width: 65%;
+  width: fit-content;
+}
+#billForm .heroInput input[type="number"] {
+  font-size: 35px;
+  font-weight: 720;
+  letter-spacing: -0.05em;
+  text-align: right;
+  appearance: textfield;
+  field-sizing: content;
+  width: 100%;
+  min-width: 2.8em;
+}
+.heroInput input::-webkit-inner-spin-button {
+  display: none;
+}
+#billForm .heroInput select {
+  padding: 7px 4px;
+  max-width: 78px;
+  font-size: 13px;
+  border-radius: 14px;
+}
+.formGroup {
+  background: var(--card);
+  border-radius: 21px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  box-shadow: var(--shadow);
+}
+.formGroup summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 560;
+  cursor: pointer;
+  list-style: none;
+}
+.formGroup summary::-webkit-details-marker {
+  display: none;
+}
+.formGroup summary + * {
+  margin-top: 10px;
+}
+.artPicker[open] > summary {
+  margin-bottom: 10px;
+}
+.artPicker[open] > label {
+  margin-top: 12px;
+}
+#billForm .timing .pair {
+  display: contents;
+}
+#billForm :is(.timing, .extrasGroup) > label,
+#billForm .timing .pair label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  min-height: 34px;
+}
+#billForm :is(.timing, .extrasGroup) :is(input:not([type="checkbox"]), select) {
+  font-size: 14px;
+  width: auto;
+  max-width: 57%;
+  border: none;
+  background: none;
+  padding: 5px 0;
+  text-align: right;
+  color: var(--muted);
+}
+#billForm .tick input {
+  width: 18px;
+}
+#billForm .tick {
+  flex-direction: row-reverse;
+}
+#billForm .notesGroup textarea {
+  padding: 4px 0;
+  background: transparent;
+  border: 0;
+  min-height: 66px;
+}
+#billForm .actions:empty {
+  display: none;
+}
+#billForm .delete {
+  width: 100%;
+  flex: 1;
+  border-radius: 20px;
+  padding: 14px;
+}
+@media (max-width: 360px) {
+  .appRoot .summary .tabs button {
+    min-width: 51px;
+    padding-inline: 6px;
+  }
+  .appRoot .month .arrows {
+    gap: 3px;
+  }
+  .appRoot .month h2 {
+    font-size: 18px;
+  }
+  .appRoot .todayLink {
+    font-size: 11px;
+    padding: 6px;
+  }
+  .appRoot .month .circle {
+    width: 31px;
+    height: 31px;
+  }
+  .formGroup {
+    padding-inline: 12px;
+  }
+  .pageTitle.sub h1 {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .island *,
+  .appPage,
+  dialog[open] {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+.alertItem em {
+  white-space: nowrap;
+  display: inline-block;
+}
+.alertItem .logo svg,
+.billRow .logo svg {
+  color: inherit;
+  opacity: 1;
+}
+.menu .alertItem,
+.menu .billRow {
+  gap: 10px;
+}
+.menu .alertItem small {
+  font-size: 12px;
+}
+#billForm .heroInput select {
+  width: 72px;
+}
+#billForm .heroInput button > .logo {
+  font-size: 26px;
+}
+.summary > .plain {
+  grid-column: 2;
+  grid-row: 1;
+}
+.summary > .plain button {
+  min-width: 60px;
+}
+.summary > .plain [aria-pressed="true"] {
+  background: var(--text);
+  color: var(--card);
+}
+.summary:has(.long) .plain {
+  grid-column: 1;
+  grid-row: 3;
+  justify-self: start;
+  margin-top: 10px;
+}
+@media (max-width: 360px) {
+  .summary > .plain button {
+    min-width: 48px;
+    padding-inline: 7px;
+  }
+  .island {
+    width: calc(100vw - 28px);
+  }
+  .island .fullBar {
+    width: calc(100% - 69px);
+  }
+}
+.outlook {
+  display: grid;
+  gap: 14px;
+  font-size: 13px;
+}
+.outlook b,
+.forecast small,
+.billRow b {
+  max-width: 55%;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.forecast .row small {
+  font-variant-numeric: tabular-nums;
+}
+.appRoot .notice {
+  pointer-events: auto;
+}
+.appRoot:has(.island) .notice {
+  bottom: calc(var(--safeB) + 76px);
+}
+.appRoot:not(:has(.island)) .notice {
+  bottom: var(--safeB);
+}
+.appRoot .heroInput input {
+  color: var(--text);
+}
+@media (max-width: 350px) {
+  .forecast .bars {
+    gap: 2px;
+  }
+  .forecast .bars button {
+    font-size: 11px;
+  }
+  .statHead span {
+    max-width: 50%;
+  }
+}

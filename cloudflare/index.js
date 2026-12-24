@@ -1,0 +1,205 @@
+import site from './static.js'
+import {z} from 'zod'
+import {bill} from '../src/backup.js'
+import {runReminders,subscribe,sendMail} from './reminders.js'
+import {googleAuth} from './google.js'
+const encoder=new TextEncoder()
+const hex=bytes=>Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('')
+const token=(size=32)=>hex(crypto.getRandomValues(new Uint8Array(size)))
+const digest=async input=>hex(await crypto.subtle.digest('SHA-256',encoder.encode(input)))
+const now=()=>Math.floor(Date.now()/1000)
+const life=30*86400
+const cookie=(value,ttl=life)=>'__Host-subs='+value+'; Max-Age='+ttl+'; Path=/; HttpOnly; Secure; SameSite=Strict'
+const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
+function reply(data,status=200,extra={}){return new Response(JSON.stringify(data),{status,headers:{...headers,...extra}})}
+function fail(reason,status=400){throw reply({error:reason},status)}
+const check=(cond,error='invalid',status=400)=>{if(!cond)fail(error,status)}
+function equal(a,b){
+ if(!a||!b||a.length!==b.length)return false
+ let mismatch=0
+ for(let i=0;i<a.length;i++)mismatch|=a.charCodeAt(i)^b.charCodeAt(i)
+ return mismatch===0
+}
+async function password(secret,pepper,salt=token(16)){
+ const key=await crypto.subtle.importKey('raw',encoder.encode(secret+'\0'+pepper),'PBKDF2',false,['deriveBits'])
+ const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:encoder.encode(salt),iterations:100000},key,256)
+ return salt+'.'+hex(bits)
+}
+const secret=z.string().min(12).max(128)
+const handle=z.string().trim().toLowerCase().min(3).max(128).refine(s=>/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(s)||z.email().safeParse(s).success)
+const ledger=z.array(bill).max(1500).refine(bs=>new Set(bs.map(b=>b.id)).size===bs.length)
+const alias=z.string().trim().min(1).max(48)
+async function api(req,env,url){
+ const path=url.pathname.slice(5)
+ const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
+ const one=(sql,...args)=>q(sql,...args).first()
+ const time=now()
+ const caps={mail:!!(env.EMAIL&&env.MAIL_FROM),google:!!(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),vapid:env.VAPID_PUBLIC||null}
+ const hash=(s)=>digest(env.PEPPER+':'+s)
+ async function limit(key,max,seconds=600){
+ const k=await hash(key+':'+Math.floor(time/seconds))
+ const result=await one('INSERT INTO limits VALUES(?,1,?) ON CONFLICT(k) DO UPDATE SET n=n+1 RETURNING n',k,time+seconds)
+ check(result.n<=max,'slowDown',429)
+ }
+ const ip=req.headers.get('CF-Connecting-IP')||'local'
+ const sessionToken=req.headers.get('cookie')?.match(/(?:^|;\s*)__Host-subs=([a-f0-9]{64})(?:;|$)/)?.[1]
+ async function session(){
+ if(!sessionToken)return null
+ return one('SELECT s.id AS sid,u.id,u.alias,u.handle,u.revision,u.changed,s.prefs FROM sessions s JOIN users u ON s.uid=u.id WHERE digest=? AND expires>?',await hash(sessionToken),time)
+ }
+ async function issue(uid,recovery,redirect=false){
+ const id=token(12),raw=token()
+ const device=(req.headers.get('user-agent')||'Browser').slice(0,180)
+ await env.DB.batch([
+ q('DELETE FROM sessions WHERE uid=? AND (expires<=? OR digest=?)',uid,time,await hash(sessionToken||'')),
+ q('INSERT INTO sessions(id,uid,digest,device,created,expires) VALUES(?,?,?,?,?,?)',id,uid,await hash(raw),device,time,time+life)])
+ if(redirect)return new Response(null,{status:303,headers:{...headers,location:'/?signedIn=1','Set-Cookie':cookie(raw)}})
+ const user=await one('SELECT id,handle,alias,revision,changed FROM users WHERE id=?',uid)
+ return reply({user:{...user,sid:id},recovery},200,{'Set-Cookie':cookie(raw)})
+ }
+ if(path==='health'&&req.method==='GET'){
+ const heartbeat=await one("SELECT updated FROM operational WHERE name='cron'")
+ return reply({ok:true,release:4,lastSchedulerRun:heartbeat?.updated??null})
+ }
+ if(path==='session'&&req.method==='GET')return reply({user:await session(),caps})
+ if(path.startsWith('google/')&&caps.google&&req.method==='GET'){
+ await limit('oauth:'+ip,30)
+ return googleAuth({env,url,req,one,q,issue,token,hash,check,time,headers})
+ }
+ check(req.method==='POST','method',405)
+ check(req.headers.get('Origin')===url.origin&&req.headers.get('Content-Type')?.split(';')[0]==='application/json'&&req.headers.get('X-3KKK')==='1','origin',403)
+ const size=path==='save'?750000:9000
+ check(Number(req.headers.get('Content-Length')||0)<=size,'tooLarge',413)
+ const stream=req.body?.getReader()
+ check(stream)
+ let count=0,text=''
+ const dec=new TextDecoder()
+ while(true){const {value,done}=await stream.read();if(done)break;count+=value.length;if(count>size){await stream.cancel();fail('tooLarge',413)}text+=dec.decode(value,{stream:true})}
+ let data
+ try{data=JSON.parse(text+dec.decode())}catch{fail('invalid')}
+ check(data&&typeof data==='object')
+ if(path==='feedback'){
+ await limit('feedback:'+ip,6,3600)
+ const {id,body,contact}=z.object({id:z.uuid(),body:z.string().trim().min(1).max(1500),contact:z.union([z.literal(''),z.email().max(180)])}).parse(data)
+ await q('INSERT OR IGNORE INTO feedback VALUES(?,?,?,?)',id,body,contact,time).run()
+ return reply({ok:true})
+ }
+ if(['register','login','recover','email-code'].includes(path)){
+ await limit('auth:'+ip,40)
+ const name=handle.parse(data.handle)
+ await limit('handle:'+name,20)
+ const found=await one('SELECT id,password,recovery FROM users WHERE handle=?',name)
+ if(path==='email-code'){
+ check(caps.mail&&z.email().safeParse(name).success)
+ await limit('mail:'+name,3,1800)
+ const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0')
+ await q('INSERT OR REPLACE INTO challenges VALUES(?,?,?)',await hash(name),await hash(name+code),time+600).run()
+ await sendMail(env,name,'三块订阅 · 验证码',code+' · 10 分钟内有效 / valid for 10 minutes')
+ return reply({ok:true})
+ }
+ const pass=secret.parse(data.password)
+ if(path==='login'){
+ const expected=found?.password||token(16)
+ const value=await password(pass,env.PEPPER,expected.split('.')[0])
+ check(found&&equal(expected,value),'credentials',401)
+ return issue(found.id)
+ }
+ const recovery=token(20),key=await hash(recovery)
+ const mailAccount=name.includes('@')
+ if(mailAccount&&(!data.recovery||path==='register')){
+ check(caps.mail,'emailOff')
+ const verified=await one('DELETE FROM challenges WHERE k=? AND digest=? AND expires>? RETURNING k',await hash(name),await hash(name+z.string().length(6).parse(data.code)),time)
+ check(verified,'credentials',401)
+ }
+ if(path==='register'){
+ await limit('register:'+ip,8,3600)
+ check(!found,'taken',409)
+ const id=crypto.randomUUID()
+ const ok=await one('INSERT OR IGNORE INTO users(id,handle,alias,password,recovery,created,changed) VALUES(?,?,?,?,?,?,?) RETURNING id',id,name,name.split('@')[0].slice(0,48),await password(pass,env.PEPPER),key,time,time)
+ check(ok,'taken',409)
+ return issue(id,recovery)
+ }
+ check(found&&(mailAccount&&!data.recovery||equal(found.recovery,await hash(String(data.recovery)))),'credentials',401)
+ const changed=await one('UPDATE users SET password=?, recovery=? WHERE id=? AND recovery=? RETURNING id',await password(pass,env.PEPPER),key,found.id,found.recovery)
+ check(changed,'credentials',401)
+ await q('DELETE FROM sessions WHERE uid=?',found.id).run()
+ return issue(found.id,recovery)
+ }
+ const u=await session()
+ if(path==='logout'){
+ if(u)await q('DELETE FROM sessions WHERE id=?',u.sid).run()
+ return reply({ok:true},200,{'Set-Cookie':cookie('',0)})
+ }
+ check(u&&u.id===data.uid,'expired',401)
+ if(path==='pull'){
+ if(data.revision===u.revision)return reply({revision:u.revision,changed:u.changed})
+ const row=await one('SELECT revision,payload,changed FROM users WHERE id=?',u.id)
+ return reply({revision:row.revision,changed:row.changed,bills:JSON.parse(row.payload)})
+ }
+ await limit('user:'+u.id,160,60)
+ if(path==='save'){
+ const revision=z.number().int().nonnegative().parse(data.revision)
+ const list=ledger.parse(data.bills)
+ const payload=JSON.stringify(list)
+ check(encoder.encode(payload).length<740000,'tooLarge',413)
+ const result=await one('UPDATE users SET payload=?,revision=revision+1,changed=? WHERE id=? AND revision=? RETURNING revision,changed',payload,time,u.id,revision)
+ if(!result)fail('conflict',409)
+ return reply(result)
+ }
+ if(path==='account'){
+ const devices=(await q('SELECT id,created,device,expires FROM sessions WHERE uid=? AND expires>? ORDER BY created DESC',u.id,time).all()).results
+ const backups=(await q('SELECT version,saved FROM revisions WHERE uid=? ORDER BY version DESC',u.id).all()).results
+ return reply({devices,backups,user:u})
+ }
+ if(path==='snapshot'){
+ const r=await one('SELECT payload FROM revisions WHERE uid=? AND version=?',u.id,z.number().int().parse(data.version))
+ check(r,'missing',404)
+ return reply({bills:JSON.parse(r.payload)})
+ }
+ if(path==='revoke'){
+ const target=z.string().parse(data.id)
+ check(target!==u.sid)
+ await q('DELETE FROM sessions WHERE id=? AND uid=?',target,u.id).run()
+ return reply({ok:true})
+ }
+ if(path==='rename'){
+ await q('UPDATE users SET alias=? WHERE id=?',alias.parse(data.alias),u.id).run()
+ return reply({ok:true})
+ }
+ if(path==='notify'){
+ await subscribe(env,data,u,time,caps)
+ return reply({ok:true})
+ }
+ if(path==='delete'||path==='password'){
+ await limit('reauth:'+u.id,8)
+ const auth=await one('SELECT password FROM users WHERE id=?',u.id)
+ if(u.handle.startsWith('google:')){
+ const device=await one('SELECT created FROM sessions WHERE id=?',u.sid)
+ check(path==='delete'&&device.created>time-300&&data.password==='DELETE','reauth',403)
+ }else check(equal(auth.password,await password(secret.parse(data.password),env.PEPPER,auth.password.split('.')[0])),'credentials',403)
+ if(path==='delete'){
+ await q('DELETE FROM users WHERE id=? AND password=?',u.id,auth.password).run()
+ return reply({ok:true},200,{'Set-Cookie':cookie('',0)})
+ }
+ const recovery=token(20)
+ await env.DB.batch([q('UPDATE users SET password=?,recovery=? WHERE id=?',await password(secret.parse(data.newPassword),env.PEPPER),await hash(recovery),u.id),q('DELETE FROM sessions WHERE uid=? AND id<>?',u.id,u.sid)])
+ return reply({recovery})
+ }
+ fail('missing',404)
+}
+export default {
+ async fetch(req,env,ctx){
+ const url=new URL(req.url)
+ if(url.hostname!=='subs.3kkk.cn'&&!env.DEV)return new Response('Not found',{status:404})
+ if(!url.pathname.startsWith('/api/'))return site.fetch(req,env)
+ if(url.protocol!=='https:'&&!env.DEV)return reply({error:'https'},403)
+ try{return await api(req,env,url)}
+ catch(e){
+ if(e instanceof Response)return e
+ if(e instanceof z.ZodError)return reply({error:'invalid'},400)
+ console.error('api-failure',e.name)
+ return reply({error:'server'},503)
+ }
+ },
+ async scheduled(event,env,ctx){await runReminders(env)}
+}

@@ -1,0 +1,27 @@
+name: Verify bills
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build && npm run edge
+      - run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          node tests/local.mjs --serve &
+          trap 'kill $!' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 --fail http://localhost:4412/api/health
+          TEST_CONFLICT=1 python tests/browser.py
+          python tests/width.py
+          python tests/states.py
+          python tests/navigation.py
