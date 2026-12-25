@@ -5,11 +5,16 @@ import { preferences } from "./preferences";
 
 export const fxKey = "3kkk.preferences";
 export function useExchange() {
-  const [config, apply] = useState<any>(
-    () =>
-      preferences.safeParse(JSON.parse(localStorage.getItem(fxKey) || "null"))
-        .data ?? defaults,
-  );
+  const [config, apply] = useState<any>(() => {
+    try {
+      return (
+        preferences.safeParse(JSON.parse(localStorage.getItem(fxKey) || "null"))
+          .data ?? defaults
+      );
+    } catch {
+      return defaults;
+    }
+  });
   const [status, statusTo] = useState("");
   function configure(v: any) {
     const next = preferences.parse(v);
@@ -26,8 +31,16 @@ export function useExchange() {
       });
       if (!r.ok) throw Error();
       const data = await r.json();
-      if (data.base !== "USD" || data.date < config.date) throw Error();
-      const curr = JSON.parse(localStorage.getItem(fxKey) || "null") || config;
+      if (data.base !== "USD") throw Error();
+      if (data.date < config.date) {
+        localStorage.fxChecked = iso(new Date());
+        statusTo("done");
+        return;
+      }
+      let curr = config;
+      try {
+        curr = JSON.parse(localStorage.getItem(fxKey) || "null") || config;
+      } catch {}
       configure({ ...curr, date: data.date, rates: { ...data.rates, USD: 1 } });
       localStorage.fxChecked = iso(new Date());
       statusTo("done");

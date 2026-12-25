@@ -314,7 +314,10 @@ export function Intake({ t, manual, multiple, base }: any) {
     try {
       const r = (rec.current = new (speech())());
       r.lang = document.documentElement.lang;
-      r.onresult = (e: any) => edit(e.results[0][0].transcript);
+      r.onresult = (e: any) => {
+        const last = e.results[e.results.length - 1];
+        if (last?.[0]?.transcript) edit(last[0].transcript);
+      };
       r.onerror = () =>
         say(
           t(

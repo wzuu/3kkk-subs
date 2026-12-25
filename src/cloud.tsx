@@ -3,7 +3,13 @@ import { useEffect, useState, useRef } from "react";
 import { storageKey } from "./model";
 const active = "3kkk.active",
   cache = (id: string) => "3kkk.cloud." + id;
-const read = (k: string) => JSON.parse(localStorage.getItem(k) || "null");
+const read = (k: string) => {
+  try {
+    return JSON.parse(localStorage.getItem(k) || "null");
+  } catch {
+    return null;
+  }
+};
 const write = (k: string, v: any) => localStorage.setItem(k, JSON.stringify(v));
 const when = (n: number) => new Date(n * 1000).toLocaleString();
 const errors: any = {
@@ -62,9 +68,12 @@ export function profileKey() {
   return read(active)?.id || "guest";
 }
 export function initialBills() {
-  return read(active)
-    ? read(cache(profileKey()))?.bills || []
-    : read(storageKey);
+  if (read(active)) {
+    const bills = read(cache(profileKey()))?.bills;
+    return Array.isArray(bills) ? bills : [];
+  }
+  const bills = read(storageKey);
+  return Array.isArray(bills) ? bills : bills == null ? null : [];
 }
 export function useCloud(t: any, apply: any, busy: boolean) {
   const [user, setUser] = useState<any>(() => read(active)),
@@ -145,7 +154,7 @@ export function useCloud(t: any, apply: any, busy: boolean) {
           revision: result.revision,
           dirty: false,
         });
-        apply(result.bills);
+        apply(Array.isArray(result.bills) ? result.bills : []);
       }
       setConflict(null);
       setLast(Date.now());
@@ -167,7 +176,7 @@ export function useCloud(t: any, apply: any, busy: boolean) {
     if (!conflict || !uid) return;
     const rows = local ? read(key).bills : conflict.bills;
     write(key, { revision: conflict.revision, dirty: local, bills: rows });
-    apply(rows);
+    apply(Array.isArray(rows) ? rows : []);
     setConflict(null);
     setStatus("pending");
     setTimeout(sync, 0);
@@ -196,8 +205,16 @@ export function useCloud(t: any, apply: any, busy: boolean) {
         .catch(() => {});
     function changed(e: StorageEvent) {
       if (e.key === active && read(active)?.id !== uid) location.replace("/");
-      if (uid && e.key === key && e.newValue)
-        apply(JSON.parse(e.newValue).bills);
+      if (uid && e.key === key && e.newValue) {
+        if (editing.current) {
+          setStatus("waiting");
+          return;
+        }
+        try {
+          const bills = JSON.parse(e.newValue).bills;
+          if (Array.isArray(bills)) apply(bills);
+        } catch {}
+      }
     }
     window.addEventListener("storage", changed);
     const tick = () => {
@@ -214,6 +231,12 @@ export function useCloud(t: any, apply: any, busy: boolean) {
       document.removeEventListener("visibilitychange", tick);
     };
   }, [uid]);
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    const ended = wasBusy.current && !busy;
+    wasBusy.current = busy;
+    if (ended && uid) sync();
+  }, [busy, uid]);
   const messages: any = {
     synced:
       t("Synced", "已同步") +

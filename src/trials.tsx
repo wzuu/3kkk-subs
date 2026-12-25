@@ -122,7 +122,11 @@ export function TrialManager({
   function action(fn: () => boolean) {
     if (busy) return;
     loading(true);
-    if (!fn()) loading(false);
+    try {
+      fn();
+    } finally {
+      loading(false);
+    }
   }
   const row = (title: string, click: () => void) => (
     <button className="row" onClick={click}>

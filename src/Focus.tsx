@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { display } from "./engine";
 import { CalendarActions } from "./trials";
 import { eventName } from "./events";
@@ -34,17 +34,23 @@ export function Focus({
 }: any) {
   const [index, move] = useState(0);
   const start = React.useRef(0);
-  if (prefs.policy?.enabled === false) return null;
-  const list = rows
-    .filter((r: any) => r.pending)
-    .sort((a: any, b: any) => a.priority - b.priority || a.days - b.days);
-  if (!list.length) {
+  const enabled = prefs.policy?.enabled !== false;
+  const list = enabled
+    ? rows
+        .filter((r: any) => r.pending)
+        .sort((a: any, b: any) => a.priority - b.priority || a.days - b.days)
+    : [];
+  if (enabled && !list.length) {
     const trial = rows.find(
       (x: any) => x.type === "trial" && !x.done && !x.sleeping && x.days <= 7,
     );
     if (trial) list.push(trial);
-    else return null;
   }
+  const keys = list.map((row: any) => row.b.id + ":" + row.key).join("|");
+  useEffect(() => {
+    move(0);
+  }, [keys]);
+  if (!enabled || !list.length) return null;
   const i = index % list.length,
     x = list[i],
     b = x.b;

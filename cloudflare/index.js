@@ -20,10 +20,19 @@ function equal(a,b){
  for(let i=0;i<a.length;i++)mismatch|=a.charCodeAt(i)^b.charCodeAt(i)
  return mismatch===0
 }
-async function password(secret,pepper,salt=token(16)){
+async function derive(secret,pepper,salt,iterations){
  const key=await crypto.subtle.importKey('raw',encoder.encode(secret+'\0'+pepper),'PBKDF2',false,['deriveBits'])
- const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:encoder.encode(salt),iterations:100000},key,256)
+ const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:encoder.encode(salt),iterations},key,256)
  return salt+'.'+hex(bits)
+}
+async function password(secret,pepper,salt=token(16)){
+ return derive(secret,pepper,salt,600000)
+}
+async function verifyPassword(secret,pepper,stored){
+ const salt=String(stored||'').split('.')[0]
+ if(equal(stored,await derive(secret,pepper,salt,600000)))return {ok:true,upgrade:false}
+ if(equal(stored,await derive(secret,pepper,salt,100000)))return {ok:true,upgrade:true}
+ return {ok:false,upgrade:false}
 }
 const secret=z.string().min(12).max(128)
 const handle=z.string().trim().toLowerCase().min(3).max(128).refine(s=>/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(s)||z.email().safeParse(s).success)
@@ -108,9 +117,11 @@ async function api(req,env,url){
  }
  const pass=secret.parse(data.password)
  if(path==='login'){
- const expected=found?.password||token(16)
- const value=await password(pass,env.PEPPER,expected.split('.')[0])
- check(found&&equal(expected,value),'credentials',401)
+ const expected=found?.password||token(16)+'.'+token(32)
+ const result=found?await verifyPassword(pass,env.PEPPER,expected):{ok:false,upgrade:false}
+ if(!found)await password(pass,env.PEPPER,expected.split('.')[0])
+ check(found&&result.ok,'credentials',401)
+ if(result.upgrade)await q('UPDATE users SET password=? WHERE id=?',await password(pass,env.PEPPER),found.id).run()
  return issue(found.id)
  }
  const recovery=token(20),key=await hash(recovery)
@@ -185,7 +196,14 @@ async function api(req,env,url){
  if(u.handle.startsWith('google:')){
  const device=await one('SELECT created FROM sessions WHERE id=?',u.sid)
  check(path==='delete'&&device.created>time-300&&data.password==='DELETE','reauth',403)
- }else check(equal(auth.password,await password(secret.parse(data.password),env.PEPPER,auth.password.split('.')[0])),'credentials',403)
+ }else{
+  const result=await verifyPassword(secret.parse(data.password),env.PEPPER,auth.password)
+  check(result.ok,'credentials',403)
+  if(result.upgrade){
+   auth.password=await password(data.password,env.PEPPER)
+   await q('UPDATE users SET password=? WHERE id=?',auth.password,u.id).run()
+  }
+ }
  if(path==='delete'){
  await q('DELETE FROM users WHERE id=? AND password=?',u.id,auth.password).run()
  return reply({ok:true},200,{'Set-Cookie':cookie('',0)})

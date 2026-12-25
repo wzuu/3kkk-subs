@@ -8,6 +8,11 @@ const signature = (b) =>
     b.name,
     Number(b.price),
     b.currency,
+    b.frequency,
+    b.billingDay,
+    b.interval || 1,
+    b.renewal || "auto",
+    !!b.isTrial,
   ]);
 export function calendarStatus(b) {
   if (!b.calendar || b.calendar.status === "none") return "none";

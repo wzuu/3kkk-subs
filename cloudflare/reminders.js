@@ -40,9 +40,15 @@ export async function runReminders(env){
  const payload=await buildPushPayload({data:{body},options:{ttl:3600}},sub,{publicKey:env.VAPID_PUBLIC,privateKey:env.VAPID_PRIVATE,subject:'https://subs.3kkk.cn/'})
  const r=await fetch(sub.endpoint,{...payload,redirect:'error',signal:AbortSignal.timeout(8000)})
  if([404,410].includes(r.status))await q('UPDATE sessions SET push=NULL,notify_at=? WHERE id=?',prefs.email?next:null,s.id).run()
- else if(!r.ok)errors++
+ else if(!r.ok){
+  errors++
+  await q('UPDATE sessions SET notify_at=? WHERE id=?',s.notify_at,s.id).run()
  }
- }catch{errors++}
+ }
+ }catch{
+  errors++
+  await q('UPDATE sessions SET notify_at=? WHERE id=?',s.notify_at,s.id).run()
+ }
  }
  await env.DB.batch(['sessions','limits','challenges'].map(t=>q('DELETE FROM '+t+' WHERE expires<=?',now)).concat(q("DELETE FROM feedback WHERE created<=?",now-90*86400),q("INSERT OR REPLACE INTO operational VALUES('cron',?,?)",now,errors)))
  if(errors)console.error('reminder-delivery-count',errors)

@@ -12,6 +12,7 @@ import {
   between,
   plusDays,
   rollingEnd,
+  unpaidFrom,
 } from "./engine";
 import { start, iso, local, today } from "./model";
 import { saveFile, preview } from "./backup";
@@ -505,7 +506,7 @@ function Stats({ bills, config, configure, t, history, open }: any) {
               )
             : [];
         const pending = bills.flatMap((b: any) =>
-          between(b, i ? from : today, end),
+          between(b, i ? from : unpaidFrom(b, today), end),
         );
         const entries = [...paid, ...pending];
         return { paid, pending, entries, total: sum(entries), date: from };
@@ -569,10 +570,12 @@ function Stats({ bills, config, configure, t, history, open }: any) {
       0,
     );
   const next30 = sum(
-    bills.flatMap((b: any) => between(b, today, plusDays(today, 30))),
+    bills.flatMap((b: any) =>
+      between(b, unpaidFrom(b, today), plusDays(today, 30)),
+    ),
   );
   const next12 = sum(
-    bills.flatMap((b: any) => between(b, today, rollingEnd())),
+    bills.flatMap((b: any) => between(b, unpaidFrom(b, today), rollingEnd())),
   );
   const name = (i: number) =>
     shown[i].date.toLocaleDateString(t("en-US", "zh-CN"), { month: "short" });
