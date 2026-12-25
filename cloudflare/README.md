@@ -26,3 +26,11 @@ GET /api/health 检查 D1 可读性并显示上次调度时间（Unix 秒）。�
 
 
 4.2 使用单独的 send_email 绑定 FEEDBACK，destination_address 限制为 wzuu2026@gmail.com，发送身份 feedback@e.3kkk.cn。服务端发送失败会清除本次去重记录以支持重试。此绑定与原账户邮件分离。测试环境使用内存邮件接收器。AI 功能由浏览器直连用户自选 HTTPS 地址，Worker 不代理密钥或识别内容。
+
+## 5.1 桌面小组件
+
+生产地址保持为 `https://subs.3kkk.cn/`。支持 `?date=YYYY-MM-DD`、`?action=add`、`?bill=数字`、`#/alerts` 和 `#/me`。深链接只打开页面或编辑器，保存操作由用户完成。
+
+桌面通过带凭据的 `POST /api/widget-ticket` 取得一次性票据，授权来源固定为 `https://3kkk.cn`。小组件网关通过 Cloudflare Service Binding 调用内部接口，45 秒内兑换票据并复查原始会话。登录 Cookie 与密码密钥始终留在订阅站。票据记录复用 challenges 表和既有清理任务，不需要数据库迁移。
+
+执行 `npm test`、`npm run build` 和 `npm run edge`，在已经授权的发布环境执行 `npx wrangler deploy --config wrangler.jsonc --keep-vars`，保留当前密钥和公开推送配置。上线后检查 `/api/health`、访客与登录两种授权响应、DB 和 FEEDBACK 绑定及每五分钟一次的定时任务。

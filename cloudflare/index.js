@@ -1,3 +1,4 @@
+import {summary,desktop,cors} from './widgets.js'
 import site from './static.js'
 import {z} from 'zod'
 import {bill} from '../src/backup.js'
@@ -68,7 +69,32 @@ async function api(req,env,url){
  }
  if(path==='health'&&req.method==='GET'){
  const heartbeat=await one("SELECT updated FROM operational WHERE name='cron'")
- return reply({ok:true,release:"5.0",lastSchedulerRun:heartbeat?.updated??null})
+ return reply({ok:true,release:"5.1",lastSchedulerRun:heartbeat?.updated??null})
+ }
+ // Exchange a host-only session for a single read. Never share the session cookie.
+ if(path==='widget-ticket'&&req.method==='POST'){
+   if(req.headers.get('Origin')!==desktop)return reply({error:'origin'},403)
+   const user=await session()
+   if(!user)return reply({authenticated:false},200,cors)
+   await limit("desktop:"+user.sid,120,60)
+   const ticket=token()
+   await q('INSERT INTO challenges VALUES(?,?,?)','desktop:'+await digest(ticket),user.sid,time+45).run()
+   return reply({authenticated:true,ticket},200,cors)
+ }
+ if(url.hostname==='widgets.internal' && req.method==='POST' && ['widgets/summary','auth/session'].includes(path)){
+   const ticket=req.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
+   check(ticket,'expired',401)
+   const access=await one('DELETE FROM challenges WHERE k=? AND expires>? RETURNING digest','desktop:'+await digest(ticket),time)
+   check(access,'expired',401)
+   if(path==='auth/session'){
+     const identity=await one('SELECT u.id,u.alias FROM sessions s JOIN users u ON s.uid=u.id WHERE s.id=? AND s.expires>?',access.digest,time)
+     check(identity,'expired',401)
+     return reply({authenticated:true,user:identity})
+   }
+   const user=await one('SELECT u.payload,s.prefs FROM sessions s JOIN users u ON s.uid=u.id WHERE s.id=? AND s.expires>?',access.digest,time)
+   check(user,'expired',401)
+   try{return reply(summary(JSON.parse(user.payload),JSON.parse(user.prefs||'{}'),url.searchParams))}
+   catch(e){if(e instanceof RangeError)return reply({error:'invalid'},400);throw e}
  }
  if(path==='session'&&req.method==='GET')return reply({user:await session(),caps})
  if(path.startsWith('google/')&&caps.google&&req.method==='GET'){
@@ -217,7 +243,8 @@ async function api(req,env,url){
 export default {
  async fetch(req,env,ctx){
  const url=new URL(req.url)
- if(url.hostname!=='subs.3kkk.cn'&&!env.DEV)return new Response('Not found',{status:404})
+ if(url.hostname==='widgets.internal'&&!['/api/widgets/summary','/api/auth/session'].includes(url.pathname))return reply({error:'missing'},404)
+ if(url.hostname!=='widgets.internal'&&url.hostname!=='subs.3kkk.cn'&&!env.DEV)return new Response('Not found',{status:404})
  if(!url.pathname.startsWith('/api/'))return site.fetch(req,env)
  if(url.protocol!=='https:'&&!env.DEV)return reply({error:'https'},403)
  try{return await api(req,env,url)}

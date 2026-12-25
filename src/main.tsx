@@ -1,4 +1,5 @@
 import "./style.css";
+import { iso, local, start } from "./model";
 
 import { Dock, Welcome, Status } from "./pages";
 import React, { useState as state, useEffect } from "react";
@@ -66,6 +67,39 @@ function Home({ zh, setZh, theme, setTheme }: any) {
     open,
     alertCount,
   } = model;
+  const handled = React.useRef(false);
+  useEffect(() => {
+    if (handled.current || page !== "calendar" || cloud.status === "checking")
+      return;
+    const url = new URL(location.href);
+    const q = url.searchParams;
+    if (!q.has("date") && !q.has("bill") && !q.has("action")) return;
+    const key = q.get("date") || "";
+    const date =
+      /^\d{4}-\d{2}-\d{2}$/.test(key) && iso(local(key)) === key
+        ? local(key)
+        : undefined;
+    const id = q.get("bill");
+    const add = q.get("action") === "add";
+    handled.current = true;
+    for (const k of ["date", "bill", "action"]) q.delete(k);
+    history.replaceState(history.state, "", url);
+    if (date) {
+      model.go(start(date));
+      model.choose(date);
+    }
+    if (add) {
+      model.open();
+      if (date) {
+        model.stage({ nextDate: key, billingDay: date.getDate() });
+        model.show("edit");
+      }
+    } else if (id) {
+      const b = bills.find((row) => String(row.id) === id && !row.demo);
+      if (b) model.view(b, date ? key : "");
+      else if (date) model.show("day");
+    } else if (date) model.show("day");
+  }, [page, cloud.status]);
   const loading = (
     <div role="status" className="blank">
       {t("Loading…", "加载中…")}
@@ -151,7 +185,7 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
   navigator.serviceWorker
     .register("/sw.js", { updateViaCache: "none" })
     .then((r) =>
-      window.addEventListener("online", () => r.update().catch(() => {})),
+      window.addEventListener("online", () => r?.update().catch(() => {})),
     )
     .catch(() => {});
 }
