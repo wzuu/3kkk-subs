@@ -135,13 +135,18 @@ export function migrate(b) {
   }
   return v;
 }
+export function unpaidFrom(b, now = today) {
+  const first = local(b.nextDate);
+  return first < now ? first : now;
+}
 export function mark(b, d, config, now = today) {
   if (
     paidOn(b, d) ||
     b.renewal === "end" ||
     b.canceled ||
     b.paused ||
-    b.archived
+    b.archived ||
+    !occurs(b, d)
   )
     return b;
   const p = {
@@ -185,8 +190,8 @@ export function between(b, from, end) {
 }
 export function overdueCharge(b, now = today) {
   if (b.demo || b.nextDate >= iso(now)) return;
-  const row = charges(b, local(b.nextDate), now).next().value;
-  if (row) return { ...row, overdue: true, missed: 1 };
+  const rows = Array.from(charges(b, local(b.nextDate), now));
+  if (rows.length) return { ...rows[0], overdue: true, missed: rows.length };
 }
 export function dueList(bills, now = today) {
   const rows = [];
@@ -212,7 +217,7 @@ export function pendingSubscriptions(bills, annual, now = today) {
   const end = annual ? rollingEnd(now) : start(now, 1);
   return bills
     .filter((b) => b.category === "Subscription" && b.renewal !== "manual")
-    .flatMap((b) => between(b, now, end));
+    .flatMap((b) => between(b, unpaidFrom(b, now), end));
 }
 
 export function followingCharge(b, last) {

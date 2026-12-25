@@ -491,6 +491,14 @@ export function Account({ page, goTo, t, cloud, commit, bills }: any) {
                   value={pass}
                   onChange={(e) => setPass(e.target.value)}
                 />
+                {google && (
+                  <small>
+                    {t(
+                      "Sign in with Google again, then type DELETE within 5 minutes.",
+                      "请重新使用 Google 登录，并在 5 分钟内输入 DELETE。",
+                    )}
+                  </small>
+                )}
                 {!google && (
                   <>
                     <input

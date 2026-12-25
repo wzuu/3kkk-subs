@@ -67,12 +67,12 @@ test("ICS export is stable, folded, has one alarm and updates when details chang
   assert.ok(text.includes("SEQUENCE:0"));
 });
 test("cancellation persists separately from payment history and mute only affects reminders", () => {
-  const paid = mark(b, now, defaults, now);
+  const paid = mark(b, local(b.nextDate), defaults, now);
   const canceled = {
     ...paid,
     canceled: true,
     paused: true,
-    calendar: { ...exportInfo(b), status: "confirmed" },
+    calendar: { ...exportInfo(paid), status: "confirmed" },
   };
   for (const csv of [false, true]) {
     const out = preview(encode([canceled], defaults, csv), csv, []).unique[0];
@@ -83,7 +83,7 @@ test("cancellation persists separately from payment history and mute only affect
     if (!csv) {
       assert.equal(out.payments.length, 1);
       assert.equal(calendarStatus(out), "confirmed");
-      assert.equal(atDay([out], now)[0].settled, true);
+      assert.equal(atDay([out], local(b.nextDate))[0].settled, true);
     }
   }
   const muted = { ...b, muted: true };

@@ -20,7 +20,9 @@ export function useAppState({ zh, setZh, theme, setTheme }: any) {
   const money = (n: number) => display(n, config.base);
   const total = (items: any[]) => aggregate(items, config);
   const [bills, update] = state<Bill[]>(() =>
-    (initialBills() ?? demo()).map(migrate),
+    (initialBills() ?? demo())
+      .filter((b: any) => b && typeof b === "object")
+      .map(migrate),
   );
   const [newUser, welcome] = state(
     () => profileKey() === "guest" && !localStorage.getItem(storageKey),
@@ -62,7 +64,11 @@ export function useAppState({ zh, setZh, theme, setTheme }: any) {
   const cloud = useCloud(
     t,
     (list: Bill[]) => {
-      update(list);
+      update(
+        (Array.isArray(list) ? list : [])
+          .filter((b) => b && typeof b === "object")
+          .map(migrate),
+      );
       setUndo(undefined);
       if (modal === "edit") show("");
     },
@@ -70,10 +76,13 @@ export function useAppState({ zh, setZh, theme, setTheme }: any) {
   );
   const [, redraw] = state(0);
   const savedPolicy = localStorage.getItem("3kkk.alerts." + profileKey());
-  const prefs = React.useMemo(
-    () => JSON.parse(savedPolicy || "{}"),
-    [savedPolicy],
-  );
+  const prefs = React.useMemo(() => {
+    try {
+      return JSON.parse(savedPolicy || "{}");
+    } catch {
+      return {};
+    }
+  }, [savedPolicy]);
   const rows = React.useMemo(
     () => agenda(bills, today, prefs.policy, config, prefs.offsets),
     [bills, config, prefs],
@@ -121,19 +130,42 @@ export function useAppState({ zh, setZh, theme, setTheme }: any) {
     return () =>
       navigator.serviceWorker?.removeEventListener("message", notify);
   }, []);
+  const editing = React.useRef(false);
+  editing.current = !!modal || !!undo;
   useEffect(() => {
     function reload(e: StorageEvent) {
       if (profileKey() !== "guest") return;
       if (e.key === storageKey && e.newValue) {
-        update(JSON.parse(e.newValue).map(migrate));
-        setUndo(undefined);
-        show("");
-        welcome(false);
+        if (editing.current) return;
+        try {
+          const list = JSON.parse(e.newValue);
+          if (!Array.isArray(list)) return;
+          update(
+            list
+              .filter((b) => b && typeof b === "object")
+              .map(migrate),
+          );
+          setUndo(undefined);
+          show("");
+          welcome(false);
+        } catch {}
       }
     }
     window.addEventListener("storage", reload);
     return () => window.removeEventListener("storage", reload);
   }, []);
+  useEffect(() => {
+    if (modal || undo || profileKey() !== "guest") return;
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) return;
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list)) return;
+      update(
+        list.filter((b) => b && typeof b === "object").map(migrate),
+      );
+    } catch {}
+  }, [modal, undo]);
 
   useEffect(() => {
     if (undo) {
@@ -141,19 +173,46 @@ export function useAppState({ zh, setZh, theme, setTheme }: any) {
       return () => clearTimeout(timer);
     }
   }, [undo]);
-  useEffect(() => {
-    const h = setInterval(() => {
-      if (!modal && iso(new Date()) !== iso(today)) location.reload();
-    }, 30000);
-    return () => clearInterval(h);
-  }, [modal]);
-  useEffect(() => {
-    show("");
-  }, [page]);
   const dirty = React.useRef(false);
   const confirmExit = async () =>
     !dirty.current ||
     (await ask(t("Discard unsaved changes?", "放弃尚未保存的修改？")));
+  useEffect(() => {
+    const h = setInterval(() => {
+      if (!modal && !dirty.current && iso(new Date()) !== iso(today))
+        location.reload();
+    }, 30000);
+    return () => clearInterval(h);
+  }, [modal]);
+  const lastPage = React.useRef(page);
+  useEffect(() => {
+    const from = lastPage.current;
+    if (from === page) return;
+    lastPage.current = page;
+    if (!modal) {
+      show("");
+      return;
+    }
+    let active = true;
+    (async () => {
+      if (await confirmExit()) {
+        if (!active) return;
+        dirty.current = false;
+        show("");
+      } else if (active && !document.querySelector("dialog.decision")) {
+        lastPage.current = from;
+        history.replaceState(
+          { ...history.state, sheet: true },
+          "",
+          "/#/" + from,
+        );
+        dispatchEvent(new Event("screen"));
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [page]);
   const close = () => {
     dirty.current = false;
     show("");

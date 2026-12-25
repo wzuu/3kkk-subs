@@ -216,8 +216,6 @@ export function preview(text, csv, existing) {
       b.frequency,
       b.interval || 1,
       !!b.archived,
-      !!b.canceled,
-      b.renewal || "auto",
     ]);
   const keys = new Set(existing.map(key)),
     ids = new Set(existing.map((b) => b.id)),
