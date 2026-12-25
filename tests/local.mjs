@@ -7,7 +7,7 @@ export function env(){
  const db=new DatabaseSync(':memory:')
  db.exec(readFileSync('cloudflare/schema.sql','utf8'))
  const DB={prepare(s){const st=db.prepare(s);return{bind(...p){return {run:()=>st.run(...p),first:()=>st.get(...p),all:()=>({results:st.all(...p)})}}}},batch(sts){return sts.map(s=>s.run())}}
- return {DEV:true,DB,PEPPER:crypto.randomUUID(),VAPID_PUBLIC:'test',ASSETS:{fetch(req){
+ return {DEV:true,FEEDBACK:{send:async()=>({})},DB,PEPPER:crypto.randomUUID(),VAPID_PUBLIC:'test',ASSETS:{fetch(req){
  let file=new URL(req.url).pathname
  if(file==='/')file='/index.html'
  const path=resolve('dist','.'+file)

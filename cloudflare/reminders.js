@@ -7,7 +7,8 @@ const subscription=z.object({endpoint:z.url().max(2048).refine(s=>{
  return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&
  (['fcm.googleapis.com','updates.push.services.mozilla.com','web.push.apple.com'].includes(u.hostname)||u.hostname.endsWith('.notify.windows.com')||u.hostname.endsWith('.push.apple.com'))
 }),keys:z.object({p256dh:key(87),auth:key(22)})})
-const schema=z.object({zone:z.string().max(80).refine(x=>{try{clock(Date.now(),x);return true}catch{return false}}),minutes:z.number().int().min(0).max(1439),offsets:z.array(z.number().int().min(0).max(30)).max(6),zh:z.boolean(),email:z.boolean()})
+const days=z.array(z.number().int().min(0).max(30)).max(8)
+const schema=z.object({policy:z.object({trial:days,manual:days,annual:days,auto:days,enabled:z.boolean()}).optional(),zone:z.string().max(80).refine(x=>{try{clock(Date.now(),x);return true}catch{return false}}),minutes:z.number().int().min(0).max(1439),offsets:z.array(z.number().int().min(0).max(30)).max(6),zh:z.boolean(),email:z.boolean()})
 export async function subscribe(env,data,user,time,caps){
  const sub=data.push?subscription.parse(data.push):null
  const prefs=schema.parse(data.prefs)
@@ -30,7 +31,7 @@ export async function runReminders(env){
  if(!claimed)continue
  const user=await q('SELECT payload FROM users WHERE id=?',s.uid).first()
  if(!user)continue
- const hits=reminders(JSON.parse(user.payload),clock(s.notify_at*1000,prefs.zone).date,prefs.offsets)
+ const hits=reminders(JSON.parse(user.payload),clock(s.notify_at*1000,prefs.zone).date,prefs.offsets,prefs.policy)
  if(!hits.length)continue
  const body=prefs.zh?'有 '+hits.length+' 项账单提醒，点击查看。':hits.length+' bill reminder(s). Open to review.'
  if(prefs.email&&s.handle.includes('@'))await sendMail(env,s.handle,'三块订阅',body+'\nhttps://subs.3kkk.cn/')

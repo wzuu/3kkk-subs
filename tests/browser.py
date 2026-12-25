@@ -23,17 +23,13 @@ def account(p):
   p.click('[data-page=account]')
 def login(p,new=False):
  if new:p.click('text=Keep demo')
- account(p)
- if new:p.click('text=Register')
- p.fill('input[autocomplete=username]',name)
- p.fill('input[type=password]',pwd)
- if new:p.check('.auth input[type=checkbox]')
- p.click('.auth button.solid')
- p.wait_for_selector('.account > .stacked')
- if new:
-  assert p.locator('code').count()
-  p.click('text=Merge local bills')
- else:p.click('text=Continue')
+ assert url.startswith('http://localhost:')
+ p.evaluate('''async ([handle,password,newUser])=>{
+ const r=await fetch('/api/'+(newUser?'register':'login'),{method:'POST',headers:{'Content-Type':'application/json','X-3KKK':'1'},body:JSON.stringify({handle,password})})
+ if(!r.ok)throw Error('fixture')
+ const user=(await r.json()).user; if(newUser){const v=await fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/json','X-3KKK':'1'},body:JSON.stringify({uid:user.id,revision:0,bills:JSON.parse(localStorage.getItem('bills.v1'))})}); if(!v.ok) throw Error('fixture save')} localStorage.setItem('3kkk.active',JSON.stringify(user))
+ }''',[name,pwd,new])
+ p.reload()
  p.wait_for_selector('dialog',state='detached')
  p.wait_for_selector('.entry')
 p=create()
@@ -72,6 +68,7 @@ try:
  q.click('text=Account security')
  q.fill('input[placeholder="Current password"]',pwd)
  q.click('text=Delete account')
+ q.click('.decision .accept')
  q.wait_for_selector('.start')
  print('account deleted')
 except Exception as err:

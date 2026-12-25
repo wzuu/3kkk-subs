@@ -492,6 +492,7 @@ function Bar<T extends string>({ items, value, surface, lens, tint, blur, optics
       {items.map((item) => (
         <TabsTab
           key={item.value}
+          aria-label={item.label}
           value={item.value}
           disabled={item.disabled}
           className={`relative flex min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-px rounded-full px-0.5 pt-px text-[10px] leading-3 font-semibold tracking-[.01em] outline-none focus-visible:ring-2 [[data-glass-pointed]_&]:ring-0 focus-visible:ring-[#3291FF] focus-visible:ring-inset data-disabled:cursor-default data-disabled:opacity-40 ${
@@ -501,7 +502,7 @@ function Bar<T extends string>({ items, value, surface, lens, tint, blur, optics
           <span aria-hidden className="grid size-7 shrink-0 place-items-center [&>*]:size-full">
             {item.icon}
           </span>
-          <span className="max-w-full truncate">{item.label}</span>
+
         </TabsTab>
       ))}
       <canvas ref={canvas} aria-hidden style={{ position: 'absolute', zIndex: 30, maxWidth: 'none', pointerEvents: 'none', width: 0, height: 0, opacity: 0 }} />

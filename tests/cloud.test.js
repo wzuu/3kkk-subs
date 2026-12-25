@@ -79,14 +79,28 @@ test('scheduled reminder produces a single encrypted push and clears expired end
 })
 test('feedback is idempotent, validates input and expires',async()=>{
  const call=device(),id=crypto.randomUUID()
- const row={id,body:'Test form',contact:''}
+ const mail=[];settings.FEEDBACK={send:async m=>mail.push(m)};const row={id,body:'Test form',contact:''}
  await call('feedback',{...row,body:'  '},400)
  await call('feedback',{...row,contact:'invalid'},400)
  await call('feedback',row)
  await call('feedback',row)
- const sql=s=>settings.DB.prepare(s).bind()
+ assert.equal(mail.length,1);assert.equal(mail[0].to,'wzuu2026@gmail.com'); const sql=s=>settings.DB.prepare(s).bind()
  assert.equal(sql('SELECT count(*) n FROM feedback').first().n,1)
  sql('UPDATE feedback SET created=0').run()
  await worker.scheduled({},settings)
  assert.equal(sql('SELECT count(*) n FROM feedback').first().n,0)
+})
+
+test('cloud sync preserves cancellation and calendar state for other devices',async()=>{
+ const a=device(),b=device(),auth={handle:'cloud-trial',password:crypto.randomUUID()}
+ await a('register',auth);await b('login',auth)
+ const {exportInfo}=await import('../src/calendar.js')
+ const trial={...demo().find(x=>x.isTrial),currency:'USD'}
+ const calendar={...exportInfo(trial),status:'confirmed'}
+ await a('save',{revision:0,bills:[{...trial,calendar,muted:true}]})
+ const row=(await b('pull')).bills[0]
+ assert.deepEqual(row.calendar,calendar);assert.ok(row.muted)
+ await b('save',{revision:1,bills:[{...row,canceled:true,paused:true,isTrial:false}]})
+ assert.ok((await a('pull')).bills[0].canceled)
+ await a('delete',auth)
 })

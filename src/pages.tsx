@@ -18,7 +18,6 @@ import {
   Check,
   WifiOff,
   RefreshCw,
-  ArrowLeft,
   Globe2,
   ChevronLeft,
   Plus,
@@ -27,12 +26,13 @@ import {
 import { Settings, Receipt, Smartphone } from "lucide-react";
 import { GlassButton } from "./components/liquid-glass/glass-button";
 import { GlassTabBar } from "./components/liquid-glass/glass-tab-bar";
-import { api } from "./cloud";
+import { api, profileKey } from "./cloud";
 const labels: any = {
   calendar: [CalendarDays, "Calendar", "日历"],
   stats: [ChartNoAxesColumn, "Spending", "统计"],
   alerts: [Bell, "Reminders", "提醒"],
   me: [UserRound, "Profile", "我的"],
+  ai: [Globe2, "AI provider", "AI 服务配置"],
   account: [Cloud, "Account & sync", "账户与同步"],
   history: [Receipt, "All bills", "全部账单"],
   payments: [History, "Payment history", "付款历史"],
@@ -52,6 +52,11 @@ const labels: any = {
 const tabs = ["calendar", "stats", "alerts", "me"];
 function route() {
   const name = location.hash.slice(2);
+  if (
+    ["account", "security", "devices", "versions"].includes(name) &&
+    profileKey() === "guest"
+  )
+    return "me";
   return Object.hasOwn(labels, name) ? name : "calendar";
 }
 export function goTo(key: string) {
@@ -87,6 +92,12 @@ export function useRoute(t: any) {
 }
 export function Dock({ page, t, count, open }: any) {
   const [fold, setFold] = useState(false);
+  // Preserve the transition, then remove the hidden surface from intersection checks.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(fold), 350);
+    return () => clearTimeout(timer);
+  }, [fold]);
   useEffect(() => {
     setFold(false);
     let last = scrollY,
@@ -114,7 +125,7 @@ export function Dock({ page, t, count, open }: any) {
       className={"island" + (fold ? " folded" : "")}
       aria-label={t("Main navigation", "主导航")}
     >
-      <div className="fullBar" inert={fold}>
+      <div className="fullBar" inert={fold} hidden={fold && settled}>
         <GlassTabBar
           surface="hybrid"
           value={page}
@@ -146,7 +157,7 @@ export function Dock({ page, t, count, open }: any) {
           })}
         />
       </div>
-      <div className="miniBar" inert={!fold}>
+      <div className="miniBar" inert={!fold} hidden={!fold && !settled}>
         <GlassButton
           aria-label={t("Expand navigation", "展开导航")}
           className="roundGlass"
@@ -217,6 +228,7 @@ export function Menu({ t, cloud, base, count, zh }: any) {
       t("Preferences", "偏好设置"),
       [
         ["rates", base],
+        ["ai", ""],
         ["preferences", zh ? "简体中文" : "English"],
         ["notifications", ""],
       ],
@@ -234,28 +246,26 @@ export function Menu({ t, cloud, base, count, zh }: any) {
   ];
   return (
     <>
-      <button
-        className="identity"
-        data-page="account"
-        onClick={() => goTo("account")}
-      >
-        <span>
-          {cloud.uid ? (
-            (Array.from(cloud.user.alias || cloud.user.handle)[0] as string)
-          ) : (
-            <UserRound />
-          )}
-        </span>
-        <div>
-          <strong>{cloud.user?.alias || t("Guest mode", "游客模式")}</strong>
-          <small>
-            {cloud.uid
-              ? cloud.label
-              : t("Stored on this device · Sign in", "仅存本机 · 登录或注册")}
-          </small>
-        </div>
-        <ChevronRight size={17} />
-      </button>
+      {cloud.uid && (
+        <button
+          className="identity"
+          data-page="account"
+          onClick={() => goTo("account")}
+        >
+          <span>
+            {
+              Array.from(
+                String(cloud.user?.alias || cloud.user?.handle || ""),
+              )[0]
+            }
+          </span>
+          <div>
+            <strong>{cloud.user?.alias || cloud.user?.handle}</strong>
+            <small>{cloud.label}</small>
+          </div>
+          <ChevronRight size={17} />
+        </button>
+      )}
       {groups.map(([title, group]: any) => (
         <section key={title} className="menuGroup">
           <h2>{title}</h2>
@@ -334,7 +344,7 @@ export function Welcome({ t, setZh, zh, persist, bills, guide, Logo }: any) {
           [
             t("Your bills, at a glance", "每笔订阅，一目了然"),
             t("Ahead of every renewal", "续费之前，提前知道"),
-            t("Choose where bills live", "账单存在哪里，由你选"),
+            t("Private by default", "你的账单，保存在本机"),
           ][step]
         }
       </h2>
@@ -347,11 +357,11 @@ export function Welcome({ t, setZh, zh, persist, bills, guide, Logo }: any) {
             ),
             t(
               "Set a reminder for each bill. Open Reminders to review today’s list and choose extra alerts.",
-              "为每笔账单设置提前提醒天数。在「提醒」中查看今天的事项，登录后还能开启浏览器推送。",
+              "为每笔账单设置提前提醒天数。在「提醒」中查看今天的事项。",
             ),
             t(
-              "Guest bills stay in this browser. Back up before clearing it. Sign in on other devices and choose what to merge.",
-              "游客账单只存在当前浏览器，清理前请先备份。登录后可选择是否合并本机账单，跨设备同步。",
+              "Bills stay in this browser. Export a backup before clearing data or switching devices.",
+              "账单保存在当前浏览器，清理数据或更换设备前请先导出备份。",
             ),
           ][step]
         }
@@ -380,9 +390,6 @@ export function Welcome({ t, setZh, zh, persist, bills, guide, Logo }: any) {
               </button>
             )}
           </div>
-          <button className="loginLink" onClick={() => goTo("account")}>
-            {t("Sign in or register", "登录或注册")} ›
-          </button>
         </>
       )}
     </section>
@@ -446,12 +453,13 @@ export function Feedback({ t }: any) {
     [contact, address] = useState(""),
     [state, set] = useState(""),
     [id, renew] = useState(() => crypto.randomUUID());
+  const [category, categoryTo] = useState("问题反馈");
   async function submit(e: any) {
     e.preventDefault();
     if (!body.trim() || state === "busy") return;
     set("busy");
     try {
-      await api("feedback", { body, contact, id });
+      await api("feedback", { body, contact, id, category });
       set("done");
     } catch (err: any) {
       set(err.message === "slowDown" ? "slow" : "error");
@@ -481,6 +489,16 @@ export function Feedback({ t }: any) {
   return (
     <form className="tool stacked" onSubmit={submit}>
       <label>
+        {t("Topic", "反馈类型")}
+        <select value={category} onChange={(e) => categoryTo(e.target.value)}>
+          {["问题反馈", "功能建议", "其他意见"].map((c, i) => (
+            <option key={c} value={c}>
+              {t(["Issue", "Suggestion", "Other"][i], c)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
         {t("How can we help?", "遇到了什么问题？")}
         <textarea
           required
@@ -505,10 +523,20 @@ export function Feedback({ t }: any) {
       </label>
       <small>
         {t(
-          "Only your message and optional email are sent to the team. Avoid personal or billing details. Deleted after 90 days.",
-          "仅提交反馈内容及选填邮箱，保留 90 天。请勿填写密码、恢复码或账单隐私。",
+          "Sent to wzuu2026@gmail.com. Avoid sensitive data. You can attach screenshots in your email app.",
+          "发送至 wzuu2026@gmail.com。请勿填写敏感信息。附图请使用邮件应用。",
         )}
       </small>
+      <a
+        href={
+          "mailto:wzuu2026@gmail.com?subject=" +
+          encodeURIComponent("三块订阅 · " + category) +
+          "&body=" +
+          encodeURIComponent(body)
+        }
+      >
+        {t("Open email app", "打开邮件应用发送附件")} ↗
+      </a>
       {["slow", "error"].includes(state) && (
         <small role="alert">
           {state === "slow"

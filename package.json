@@ -1,6 +1,6 @@
 {
   "name": "bills",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "",
   "scripts": {
     "build": "tsc && vite build && node pwa.js",

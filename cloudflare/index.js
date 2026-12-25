@@ -59,7 +59,7 @@ async function api(req,env,url){
  }
  if(path==='health'&&req.method==='GET'){
  const heartbeat=await one("SELECT updated FROM operational WHERE name='cron'")
- return reply({ok:true,release:4,lastSchedulerRun:heartbeat?.updated??null})
+ return reply({ok:true,release:"5.0",lastSchedulerRun:heartbeat?.updated??null})
  }
  if(path==='session'&&req.method==='GET')return reply({user:await session(),caps})
  if(path.startsWith('google/')&&caps.google&&req.method==='GET'){
@@ -81,7 +81,16 @@ async function api(req,env,url){
  if(path==='feedback'){
  await limit('feedback:'+ip,6,3600)
  const {id,body,contact}=z.object({id:z.uuid(),body:z.string().trim().min(1).max(1500),contact:z.union([z.literal(''),z.email().max(180)])}).parse(data)
- await q('INSERT OR IGNORE INTO feedback VALUES(?,?,?,?)',id,body,contact,time).run()
+ const category=z.enum(['问题反馈','功能建议','其他意见']).default('问题反馈').parse(data.category)
+ const row=await one('INSERT OR IGNORE INTO feedback VALUES(?,?,?,?) RETURNING id',id,body,contact,time)
+ if(row){
+ try{
+ await env.FEEDBACK.send({from:'feedback@e.3kkk.cn',to:'wzuu2026@gmail.com',subject:'三块订阅 · '+category+' · '+id.slice(0,8),text:body+'\n\n联系邮箱 '+(contact||'未填写')+'\n编号 '+id})
+ }catch{
+ await q('DELETE FROM feedback WHERE id=?',id).run()
+ fail('delivery',503)
+ }
+ }
  return reply({ok:true})
  }
  if(['register','login','recover','email-code'].includes(path)){

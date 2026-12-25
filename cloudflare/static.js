@@ -8,7 +8,7 @@ export default {async fetch(request,env){
  h.set("X-Content-Type-Options","nosniff")
  h.set("Referrer-Policy","no-referrer")
  h.set("X-Frame-Options","DENY")
- h.set("Content-Security-Policy","default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.frankfurter.dev; worker-src 'self' blob:")
+ h.set("Content-Security-Policy","default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https:; worker-src 'self' blob:")
  if(url.pathname==="/sw.js" || url.pathname==="/") h.set("Cache-Control","no-cache, no-transform")
  return new Response(response.body,{status:response.status,headers:h})
 }}

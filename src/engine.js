@@ -33,11 +33,14 @@ export const defaults = {
 };
 export const places = (c) => (["JPY", "KRW", "ISK"].includes(c) ? 0 : 2);
 export const rate = (config, c) => config.manual[c] ?? config.rates[c];
+const formats = new Map();
 export function display(value, c = "USD") {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: c,
-  }).format(Number(value));
+  if (!formats.has(c))
+    formats.set(
+      c,
+      new Intl.NumberFormat("en-US", { style: "currency", currency: c }),
+    );
+  return formats.get(c).format(Number(value)).replace("CN¥", "¥");
 }
 export function converted(b, config) {
   const c = b.currency || "USD";
@@ -71,8 +74,16 @@ const step = (b) =>
     : b.frequency === "Biweekly"
       ? 14
       : b.interval || 1;
+export function manualTarget(b) {
+  const base = { ...b, renewal: "auto", demo: false };
+  let d = local(b.nextDate);
+  while (d && paidOn(b, d)) d = nextFrom(base, plusDays(d, 1));
+  return d;
+}
 export function occurs(b, d) {
-  if (b.archived || b.paused) return false;
+  if (b.canceled || b.archived || b.paused) return false;
+  if (b.renewal === "end") return false;
+  if (b.renewal === "manual") return +manualTarget(b) === +d;
   const first = local(b.nextDate);
   if (d < first && !b.demo) return false;
   if (b.frequency === "Once") return +d === +first;
@@ -83,7 +94,11 @@ export function occurs(b, d) {
     : gap(d, first) % step(b) === 0;
 }
 export function nextFrom(b, from = today) {
-  if (b.paused || b.archived) return null;
+  if (b.canceled || b.paused || b.archived || b.renewal === "end") return null;
+  if (b.renewal === "manual") {
+    const target = manualTarget(b);
+    return target && target >= from ? target : null;
+  }
   const first = local(b.nextDate);
   if (b.frequency === "Once") return from <= first ? first : null;
   const months = spans[b.frequency];
@@ -121,10 +136,19 @@ export function migrate(b) {
   return v;
 }
 export function mark(b, d, config, now = today) {
-  if (paidOn(b, d)) return b;
+  if (
+    paidOn(b, d) ||
+    b.renewal === "end" ||
+    b.canceled ||
+    b.paused ||
+    b.archived
+  )
+    return b;
   const p = {
     due: iso(d),
     paidAt: iso(now),
+    channel: b.channel,
+    purpose: b.purpose,
     price: b.price,
     currency: b.currency || "USD",
     name: b.name,
@@ -134,52 +158,45 @@ export function mark(b, d, config, now = today) {
 }
 export const trialOn = (b, d) =>
   b.isTrial && iso(d) === b.nextDate && !paidOn(b, d);
+// Settled dates retain their payment snapshot even after a bill is paused or archived.
+export function eventOn(b, d) {
+  const p = paidOn(b, d);
+  if (p) return { ...b, ...p, settled: true };
+  if (b.canceled || b.archived || b.paused) return;
+  if (b.renewal === "end")
+    return b.nextDate === iso(d) ? { ...b, expiry: true, price: 0 } : undefined;
+  return occurs(b, d) ? b : undefined;
+}
 export function atDay(bills, d) {
-  return bills.flatMap((b) => {
-    const p = paidOn(b, d);
-    if (p) return [{ ...b, ...p, settled: true }];
-    return occurs(b, d) ? [b] : [];
-  });
+  return bills.flatMap((b) => eventOn(b, d) ?? []);
+}
+// Iterate only outstanding charges. Expiry-only events carry no forecast cost.
+function* charges(b, from, end) {
+  for (
+    let date = nextFrom(b, from);
+    date && (!end || date < end);
+    date = nextFrom(b, plusDays(date, 1))
+  ) {
+    if (!paidOn(b, date)) yield { ...b, date, isTrial: trialOn(b, date) };
+  }
 }
 export function between(b, from, end) {
-  const out = [];
-  for (
-    let d = nextFrom(b, from);
-    d && d < end;
-    d = nextFrom(b, plusDays(d, 1))
-  ) {
-    if (!paidOn(b, d)) out.push({ ...b, date: d, isTrial: trialOn(b, d) });
-  }
-  return out;
+  return Array.from(charges(b, from, end));
+}
+export function overdueCharge(b, now = today) {
+  if (b.demo || b.nextDate >= iso(now)) return;
+  const row = charges(b, local(b.nextDate), now).next().value;
+  if (row) return { ...row, overdue: true, missed: 1 };
 }
 export function dueList(bills, now = today) {
-  const items = [];
+  const rows = [];
   for (const b of bills) {
-    if (b.paused || b.archived) continue;
-    const overdue = [];
-    if (!b.demo) {
-      for (
-        let d = nextFrom(b, local(b.nextDate));
-        d && d < now;
-        d = nextFrom(b, plusDays(d, 1))
-      ) {
-        if (!paidOn(b, d)) {
-          overdue.push({ ...b, date: d, isTrial: false });
-          break;
-        }
-      }
-    }
-    if (overdue.length)
-      items.push({ ...overdue[0], overdue: true, missed: overdue.length });
-    let d = nextFrom(b, now);
-    const paidThisMonth = b.payments.some(
-      (p) => p.due.slice(0, 7) === iso(now).slice(0, 7),
-    );
-    while (d && paidOn(b, d)) d = nextFrom(b, plusDays(d, 1));
-    if (d && (!paidThisMonth || d < start(now, 1)))
-      items.push({ ...b, date: d, isTrial: trialOn(b, d) });
+    const past = overdueCharge(b, now);
+    if (past) rows.push(past);
+    const next = charges(b, now).next().value;
+    if (next) rows.push(next);
   }
-  return items.sort((a, b) => a.date - b.date);
+  return rows.sort((a, b) => a.date - b.date);
 }
 export function paidHistory(bills) {
   return bills
@@ -187,4 +204,24 @@ export function paidHistory(bills) {
     .sort(
       (a, b) => b.paidAt.localeCompare(a.paidAt) || b.due.localeCompare(a.due),
     );
+}
+
+export const rollingEnd = (now = today) =>
+  inMonth(start(now, 12), now.getDate());
+export function pendingSubscriptions(bills, annual, now = today) {
+  const end = annual ? rollingEnd(now) : start(now, 1);
+  return bills
+    .filter((b) => b.category === "Subscription" && b.renewal !== "manual")
+    .flatMap((b) => between(b, now, end));
+}
+
+export function followingCharge(b, last) {
+  const d = local(last),
+    months = spans[b.frequency];
+  if (!last || !Number.isFinite(+d) || b.frequency === "Once") return "";
+  return iso(
+    months
+      ? inMonth(start(d, months), b.billingDay)
+      : plusDays(d, Math.max(1, Number(step(b)) || 1)),
+  );
 }

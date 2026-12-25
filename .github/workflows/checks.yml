@@ -25,3 +25,9 @@ jobs:
           python tests/width.py
           python tests/states.py
           python tests/navigation.py
+          python tests/trials.py
+          python tests/intake.py
+          python tests/layout.py
+          python tests/lifecycle.py
+          python tests/charge_layout.py
+          python tests/offline.py

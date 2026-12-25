@@ -1,91 +1,23 @@
+import { BillRow } from "./ui";
+import { ask } from "./decision.js";
+import { GlassTabs } from "./components/liquid-glass/glass-tabs";
 import React, { useEffect, useState } from "react";
 import {
   currencies,
+  nextFrom,
   display,
   rate,
-  defaults,
   paidHistory,
   aggregate,
   between,
   plusDays,
-  inMonth,
+  rollingEnd,
 } from "./engine";
 import { start, iso, local, today } from "./model";
-import { saveFile, preview, preferences } from "./backup";
-import {
-  ChevronRight,
-  History,
-  ArrowDownUp,
-  Database,
-  ChartNoAxesColumn,
-} from "lucide-react";
+import { saveFile, preview } from "./backup";
 
-export const fxKey = "3kkk.preferences";
-export function useExchange() {
-  const [config, apply] = useState<any>(
-    () =>
-      preferences.safeParse(JSON.parse(localStorage.getItem(fxKey) || "null"))
-        .data ?? defaults,
-  );
-  const [status, statusTo] = useState("");
-  function configure(v: any) {
-    const next = preferences.parse(v);
-    localStorage.setItem(fxKey, JSON.stringify(next));
-    apply(next);
-  }
-  async function refresh() {
-    statusTo("loading");
-    try {
-      const r = await fetch("https://api.frankfurter.dev/v1/latest?base=USD", {
-        referrerPolicy: "no-referrer",
-        credentials: "omit",
-        signal: AbortSignal.timeout(9000),
-      });
-      if (!r.ok) throw Error();
-      const data = await r.json();
-      if (data.base !== "USD" || data.date < config.date) throw Error();
-      const curr = JSON.parse(localStorage.getItem(fxKey) || "null") || config;
-      configure({ ...curr, date: data.date, rates: { ...data.rates, USD: 1 } });
-      localStorage.fxChecked = iso(new Date());
-      statusTo("done");
-    } catch {
-      statusTo("failed");
-    }
-  }
-  useEffect(() => {
-    if (!config.auto) return;
-    const check = () => {
-      if (navigator.onLine && localStorage.fxChecked !== iso(new Date()))
-        refresh();
-    };
-    check();
-    const timer = setInterval(check, 3600000);
-    window.addEventListener("online", check);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("online", check);
-    };
-  }, [config.auto]);
-  return { config, configure, status, refresh };
-}
-export function Currency({ value, set, t, compact }: any) {
-  const names = new Intl.DisplayNames([t("en", "zh-CN")], { type: "currency" });
-  return (
-    <select
-      aria-label={t("Currency", "货币")}
-      value={value}
-      onChange={(e) => set(e.target.value)}
-    >
-      {currencies.map((c) => (
-        <option key={c} value={c}>
-          {compact ? c : c + " · " + names.of(c)}
-        </option>
-      ))}
-    </select>
-  );
-}
+import { Currency } from "./exchange";
 export function Tools({
-  Logo,
   page,
   t,
   config,
@@ -95,9 +27,12 @@ export function Tools({
   bills,
   commit,
   open,
-  zh,
-  theme,
 }: any) {
+  const next = (b: any) => iso(nextFrom(b) ?? local(b.nextDate));
+  const [search, query] = useState(""),
+    [filter, scope] = useState(""),
+    [order, sort] = useState("date");
+  const [canceledOnly, filterCanceled] = useState(false);
   const [unit, select] = useState(config.base === "USD" ? "CNY" : config.base);
   const [value, input] = useState("");
   const [draft, stage] = useState<any>(),
@@ -156,6 +91,16 @@ export function Tools({
             <Currency
               value={config.base}
               set={(base: string) => configure({ ...config, base })}
+              t={t}
+            />
+          </label>
+          <label>
+            {t("Default currency for new bills", "新增账单默认货币")}
+            <Currency
+              value={config.newCurrency || config.base}
+              set={(newCurrency: string) =>
+                configure({ ...config, newCurrency })
+              }
               t={t}
             />
           </label>
@@ -243,12 +188,79 @@ export function Tools({
         </div>
       )}
       {page === "stats" && (
-        <Stats {...{ bills, config, t, history, Logo, open }} />
+        <Stats {...{ bills, config, configure, t, history, open }} />
       )}
       {page === "history" && (
         <div className="tool">
-          <b>{t("All bills", "全部账单")}</b>
-          {!bills.some((b: any) => !b.archived) && (
+          <div className="plain">
+            {[t("All bills", "全部账单"), t("Canceled", "已取消")].map(
+              (label, i) => (
+                <button
+                  key={i}
+                  aria-pressed={canceledOnly === !!i}
+                  onClick={() => filterCanceled(!!i)}
+                >
+                  {label}
+                </button>
+              ),
+            )}
+          </div>
+          <input
+            type="search"
+            aria-label={t("Search bills", "搜索账单")}
+            placeholder={t(
+              "Search name, channel or tag",
+              "搜索名称、渠道或用途",
+            )}
+            value={search}
+            onChange={(e) => query(e.target.value)}
+          />
+          <div className="pair">
+            <select
+              aria-label={t("Filter", "筛选")}
+              value={filter}
+              onChange={(e) => scope(e.target.value)}
+            >
+              {["", "auto", "manual", "end", "paused", "trial"].map((v, i) => (
+                <option key={v} value={v}>
+                  {t(
+                    [
+                      "All",
+                      "Automatic",
+                      "Manual",
+                      "Ending",
+                      "Paused",
+                      "Trials",
+                    ][i],
+                    [
+                      "全部类型",
+                      "自动续费",
+                      "手动续费",
+                      "到期结束",
+                      "暂停",
+                      "试用",
+                    ][i],
+                  )}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={t("Sort", "排序")}
+              value={order}
+              onChange={(e) => sort(e.target.value)}
+            >
+              <option value="date">{t("Date", "按日期")}</option>
+              <option value="price">{t("Price", "按金额")}</option>
+              <option value="name">{t("Name", "按名称")}</option>
+            </select>
+          </div>
+          {canceledOnly &&
+            !bills.some((b: any) => b.canceled && !b.archived) && (
+              <small>
+                {t("No canceled subscriptions.", "暂无已取消的订阅。")}
+              </small>
+            )}
+          {!canceledOnly && !bills.some((b: any) => !b.archived) && (
             <div className="blank">
               <small>{t("No saved bills", "还没有账单")}</small>
               <button className="minor" onClick={() => open()}>
@@ -257,24 +269,50 @@ export function Tools({
             </div>
           )}
           {bills
-            .filter((b: any) => !b.archived)
+            .filter((b: any) => !b.archived && (!canceledOnly || b.canceled))
+            .filter(
+              (b: any) =>
+                [b.name, b.purpose, b.channel]
+                  .join(" ")
+                  .toLowerCase()
+                  .includes(search.trim().toLowerCase()) &&
+                (!filter ||
+                  (filter === "paused"
+                    ? b.paused
+                    : filter === "trial"
+                      ? b.isTrial
+                      : (b.renewal || "auto") === filter)),
+            )
+            .sort((a: any, b: any) =>
+              order === "price"
+                ? aggregate([b], config) - aggregate([a], config)
+                : order === "name"
+                  ? a.name.localeCompare(b.name)
+                  : next(a).localeCompare(next(b)),
+            )
             .map((b: any) => (
-              <button
+              <BillRow
                 key={b.id}
                 className="row record billRow"
                 onClick={() => open(b)}
-              >
-                <Logo b={b} />
-                <strong>{b.name}</strong>
-                <small>
-                  {b.paused
-                    ? t("Paused", "已暂停")
-                    : b.frequency === "Once" &&
-                        (b.payments.length || b.nextDate < iso(today))
-                      ? t("Ended", "已结束")
-                      : display(b.price, b.currency)}
-                </small>
-              </button>
+                b={b}
+                amount={
+                  <small>
+                    {b.canceled
+                      ? t("Canceled", "已取消")
+                      : b.renewal === "end"
+                        ? b.nextDate < iso(today)
+                          ? t("Expired", "已到期")
+                          : t("Ends ", "到期 ") + b.nextDate
+                        : b.paused
+                          ? t("Paused", "已暂停")
+                          : b.frequency === "Once" &&
+                              (b.payments.length || b.nextDate < iso(today))
+                            ? t("Ended", "已结束")
+                            : display(b.price, b.currency)}
+                  </small>
+                }
+              />
             ))}
         </div>
       )}
@@ -304,9 +342,9 @@ export function Tools({
               )}
               <button
                 className="minor"
-                onClick={() => {
+                onClick={async () => {
                   if (
-                    confirm(
+                    await ask(
                       t("Remove this payment record?", "撤销这笔付款记录？"),
                     )
                   )
@@ -384,9 +422,9 @@ export function Tools({
               {!draft.csv && (
                 <button
                   className="minor danger"
-                  onClick={() => {
+                  onClick={async () => {
                     if (
-                      confirm(
+                      await ask(
                         t(
                           "Replace all bills, history and rates?",
                           "替换所有账单、付款历史和汇率？",
@@ -450,7 +488,7 @@ export function Tools({
     </>
   );
 }
-function Stats({ bills, config, t, history, Logo, open }: any) {
+function Stats({ bills, config, configure, t, history, open }: any) {
   const [year, setYear] = useState(false);
   const [pick, select] = useState(0);
   const fmt = (n: number) => display(n, config.base);
@@ -507,6 +545,9 @@ function Stats({ bills, config, t, history, Logo, open }: any) {
       (b: any) =>
         b.category === "Subscription" &&
         !b.paused &&
+        b.renewal !== "end" &&
+        b.renewal !== "manual" &&
+        !b.canceled &&
         !b.archived &&
         b.frequency !== "Once",
     )
@@ -531,9 +572,7 @@ function Stats({ bills, config, t, history, Logo, open }: any) {
     bills.flatMap((b: any) => between(b, today, plusDays(today, 30))),
   );
   const next12 = sum(
-    bills.flatMap((b: any) =>
-      between(b, today, inMonth(start(today, 12), today.getDate())),
-    ),
+    bills.flatMap((b: any) => between(b, today, rollingEnd())),
   );
   const name = (i: number) =>
     shown[i].date.toLocaleDateString(t("en-US", "zh-CN"), { month: "short" });
@@ -543,20 +582,21 @@ function Stats({ bills, config, t, history, Logo, open }: any) {
       <section className="statHead">
         <div className="row">
           <span>{year ? yearLabel : name(pick) + t(" spending", "支出")}</span>
-          <div className="plain">
-            {[t("Month", "月度"), t("Year", "年度")].map((k, i) => (
-              <button
-                key={k}
-                aria-pressed={year === !!i}
-                onClick={() => {
-                  setYear(!!i);
-                  select(0);
-                }}
-              >
-                {k}
-              </button>
-            ))}
-          </div>
+          <GlassTabs
+            className="periodGlass"
+            surface="liquid"
+            size="sm"
+            aria-label={t("Period", "周期")}
+            value={year ? "y" : "m"}
+            options={[
+              { value: "m", label: t("Month", "月度") },
+              { value: "y", label: t("Year", "年度") },
+            ]}
+            onValueChange={(v) => {
+              setYear(v === "y");
+              select(0);
+            }}
+          />
         </div>
         <strong>{fmt(total)}</strong>
         <small>
@@ -585,6 +625,10 @@ function Stats({ bills, config, t, history, Logo, open }: any) {
           ))}
         </div>
       </div>
+      <Insights
+        month={months[0]}
+        {...{ bills, history, config, configure, fmt, sum, t, open }}
+      />
       <div className="paper breakdown">
         <b>{t("By category", "类别分布")}</b>
         <div className="split">
@@ -610,22 +654,21 @@ function Stats({ bills, config, t, history, Logo, open }: any) {
             </p>
           )}
           {items.slice(0, 5).map(({ b, cost }: any) => (
-            <button
+            <BillRow
               className="billRow"
               key={b.id}
               onClick={() => (b.archived ? null : open(b))}
               disabled={b.archived}
-            >
-              <Logo b={b} />
-              <strong>{b.name}</strong>
-              <b>{fmt(cost)}</b>
-            </button>
+              b={b}
+              amount={fmt(cost)}
+            />
           ))}
         </div>
       </section>
       <section className="paper outlook">
         {[
           [t("Monthly cost · subscriptions", "订阅月均成本"), avg],
+          [t("Annual cost · subscriptions", "订阅年均成本"), avg * 12],
           [t("Due in 30 days", "未来 30 天待付"), next30],
           [t("Due in 12 months", "未来 12 个月待付"), next12],
         ].map(([k, v]: any) => (
@@ -637,10 +680,187 @@ function Stats({ bills, config, t, history, Logo, open }: any) {
       </section>
       <small className="caption">
         {t(
-          "Includes recorded payments this month and upcoming charges. The calendar total covers unpaid subscriptions only.",
-          "预测包含本月实际付款及未来待扣款。日历首页仅统计本月剩余未付订阅。",
+          "Includes recorded payments this month and upcoming charges. Forecasts cover all categories. The calendar excludes optional manual renewals.",
+          "预测包含本月实际付款及未来待扣款。待付预测包含全部类别，日历首页金额不含手动续费预估。",
         )}
       </small>
     </>
+  );
+}
+
+function Insights({
+  bills,
+  history,
+  config,
+  configure,
+  month,
+  fmt,
+  sum,
+  t,
+  open,
+}: any) {
+  const [editBudget, show] = useState(false),
+    [field, group] = useState("purpose");
+  const budget = config.budgets?.[config.base] || 0;
+  const [value, set] = useState(String(budget || ""));
+  const active = bills.filter(
+    (b: any) => !b.archived && !b.canceled && !b.paused && b.renewal !== "end",
+  );
+  const manual = sum(month.pending.filter((b: any) => b.renewal === "manual"));
+  const groups = new Map<string, number>();
+  for (const row of month.entries) {
+    const name = row[field] || t("Unassigned", "未分类");
+    groups.set(name, (groups.get(name) || 0) + sum([row]));
+  }
+  const names = new Map<string, any[]>();
+  for (const b of active.filter(
+    (b: any) => b.category === "Subscription" && b.frequency !== "Once",
+  )) {
+    const key = b.name.toLowerCase().replace(/[\s.\-_]/g, "");
+    names.set(key, [...(names.get(key) || []), b]);
+  }
+  const duplicates = [...names.values()].filter((v) => v.length > 1);
+  const ym = iso(today).slice(0, 7);
+  const prev = history.filter((p: any) =>
+    p.paidAt.startsWith(iso(start(today, -1)).slice(0, 7)),
+  );
+  const spent = sum(month.paid);
+  const stopped = bills.filter(
+    (b: any) =>
+      b.stopped?.startsWith(ym) && !b.archived && b.frequency !== "Once",
+  );
+  const avoided = sum(
+    stopped.flatMap((b: any) =>
+      between(
+        { ...b, paused: false, canceled: false, renewal: "auto" },
+        today,
+        rollingEnd(),
+      ),
+    ),
+  );
+  const delta = spent - sum(prev);
+  return (
+    <section className="paper stacked insights">
+      <div className="row">
+        <b>{t("This month’s budget", "本月预算")}</b>
+        <button className="minor" onClick={() => show(!editBudget)}>
+          {budget ? fmt(budget) : t("Set budget", "设置预算")}
+        </button>
+      </div>
+      {editBudget && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const budgets = { ...config.budgets };
+            if (Number(value) > 0) budgets[config.base] = Number(value);
+            else delete budgets[config.base];
+            configure({ ...config, budgets });
+            show(false);
+          }}
+        >
+          <label>
+            {t("Monthly limit · 0 disables", "每月限额 · 0 关闭")} (
+            {config.base})
+            <input
+              required
+              type="number"
+              step=".01"
+              max="1000000000000"
+              min="0"
+              value={value}
+              onChange={(e) => set(e.target.value)}
+            />
+          </label>
+          <button className="solid">{t("Save budget", "保存预算")}</button>
+        </form>
+      )}
+      {!!budget && (
+        <>
+          <progress max={budget} value={Math.min(budget, month.total)} />
+          <strong className={budget < month.total ? "overdue" : ""}>
+            {budget < month.total
+              ? t("Projected overrun ", "预计超支 ")
+              : t("Remaining ", "预计剩余 ")}
+            {fmt(Math.abs(month.total - budget))}
+          </strong>
+        </>
+      )}
+      {[
+        [t("Paid", "已付"), spent],
+        [
+          t("Auto & scheduled payments", "自动扣费与一次性待付"),
+          month.total - spent - manual,
+        ],
+        [t("Manual renewal estimate", "手动续费预估"), manual],
+      ].map(([key, v]) => (
+        <div className="row" key={key}>
+          {key}
+          <b>{fmt(Math.max(0, v))}</b>
+        </div>
+      ))}
+      <small>
+        {t("Includes manual renewals. ", "含手动续费预估。")}
+        {prev.length
+          ? t("Paid vs last full month ", "已付与上月全月相比 ") +
+            (delta > 0 ? "+" : "") +
+            fmt(delta)
+          : t("No recorded payments last month.", "上月暂无付款记录。")}
+      </small>
+      <div className="plain">
+        {[t("Purpose", "用途分类"), t("Payment channel", "付款方式")].map(
+          (label, i) => (
+            <button
+              aria-pressed={field === ["purpose", "channel"][i]}
+              key={i}
+              onClick={() => group(["purpose", "channel"][i])}
+            >
+              {label}
+            </button>
+          ),
+        )}
+      </div>
+      {[...groups]
+        .sort((a, b) => b[1] - a[1])
+        .map(([name, v]) => (
+          <div key={name} className="row">
+            <span>{name}</span>
+            <b>{fmt(v)}</b>
+          </div>
+        ))}
+      <small>
+        {t("Added this month ", "本月新增 ")}
+        {bills.filter((b: any) => b.created?.startsWith(ym)).length} ·{" "}
+        {t("Renewal stopped ", "停止续费 ")}
+        {stopped.length}
+      </small>
+      {!!stopped.length && (
+        <small>
+          {t(
+            "Estimated charges avoided over 12 months ",
+            "预计未来 12 个月节省 ",
+          )}
+          {fmt(avoided)}
+        </small>
+      )}
+      {!!duplicates.length && (
+        <>
+          <b>{t("Possible duplicate subscriptions", "可能重复的订阅")}</b>
+          {duplicates.map((list) => (
+            <div key={list[0].id}>
+              {list.map((b) => (
+                <button
+                  className="row billRow"
+                  key={b.id}
+                  onClick={() => open(b)}
+                >
+                  {b.name} · {b.nextDate}
+                  <b>{display(b.price, b.currency)}</b>
+                </button>
+              ))}
+            </div>
+          ))}
+        </>
+      )}
+    </section>
   );
 }

@@ -84,45 +84,6 @@ function demo() {
   );
 }
 const storageKey = "bills.v1";
-function download(b, zh = false) {
-  const stamp = (d) => iso(d).replaceAll("-", "");
-  const clean = b.name.replace(/[\\,;]/g, "\\$&").replace(/[\r\n]/g, " ");
-  const file = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//3KKK Subscriptions//EN",
-    "BEGIN:VEVENT",
-    "UID:" + b.id + "-" + stamp(b.date) + "@subs.3kkk.cn",
-    "DTSTAMP:" +
-      new Date().toISOString().replace(/[-:]/g, "").split(".")[0] +
-      "Z",
-    "DTSTART;VALUE=DATE:" + stamp(b.date),
-    "DTEND;VALUE=DATE:" + stamp(new Date(+b.date + 36 * 3600000)),
-    "SUMMARY:" + clean + (zh ? " 试用到期" : " trial ends"),
-    (zh
-      ? "DESCRIPTION:请在续费前取消。续费金额 "
-      : "DESCRIPTION:Cancel before renewal. Renews at ") +
-      b.price
-        .toLocaleString("en-US", {
-          style: "currency",
-          currency: b.currency || "USD",
-        })
-        .replaceAll(",", "\\,"),
-    "BEGIN:VALARM",
-    "TRIGGER:-P" + b.remindBeforeDays + "D",
-    "ACTION:DISPLAY",
-    "DESCRIPTION:" + clean + (zh ? " 试用即将到期" : " trial ends soon"),
-    "END:VALARM",
-    "END:VEVENT",
-    "END:VCALENDAR",
-    "",
-  ].join("\r\n");
-  const a = document.createElement("a");
-  a.download = b.name + ".ics";
-  a.href = URL.createObjectURL(new Blob([file], { type: "text/calendar" }));
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
 export {
   brands,
   art,
@@ -135,5 +96,4 @@ export {
   nextDay,
   demo,
   storageKey,
-  download,
 };

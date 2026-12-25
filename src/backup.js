@@ -1,5 +1,5 @@
 import Papa from "papaparse";
-import { z } from "zod";
+import { z } from "zod/mini";
 import {
   currencies,
   frequencies,
@@ -9,76 +9,101 @@ import {
   spans,
 } from "./engine.js";
 import { local, iso, today } from "./model.js";
-const date = z
+import { date, price, currency, fx, preferences } from "./preferences.js";
+export { preferences };
+const name = z
   .string()
-  .regex(/^(19|20|21)\d\d-\d\d-\d\d$/)
-  .refine((s) => iso(local(s)) === s);
-const price = z.number().min(0).max(999999999);
-const currency = z.enum(currencies);
-const rate = z.number().positive().min(0.000001).max(10000000);
-const rates = z
-  .record(z.string(), rate)
-  .refine((r) => r.USD === 1 && currencies.every((c) => r[c]));
-const fx = z.object({
-  rates,
-  manual: z
-    .record(z.string(), rate)
-    .refine((m) =>
-      Object.keys(m).every((c) => currencies.includes(c) && c !== "USD"),
-    ),
-});
-export const preferences = fx.extend({
-  base: currency,
-  date,
-  auto: z.boolean(),
-});
-const name = z.string().trim().min(1).max(100);
+  .check(z.trim())
+  .check(z.minLength(1))
+  .check(z.maxLength(100));
 const payment = z.object({
   due: date,
   paidAt: date,
+  channel: z.optional(z.string().check(z.maxLength(40))),
+  purpose: z.optional(z.string().check(z.maxLength(40))),
   name,
   price,
   currency,
-  fx: fx.optional(),
-  legacy: z.boolean().optional(),
+  fx: z.optional(fx),
+  legacy: z.optional(z.boolean()),
 });
 export const bill = z
   .object({
-    id: z.number().int().nonnegative(),
+    id: z.int().check(z.nonnegative()),
     name,
     price,
-    currency: currency.default("USD"),
+    currency: z._default(currency, "USD"),
     frequency: z.enum(frequencies),
-    interval: z.number().int().min(1).max(3650).default(1),
-    billingDay: z.number().int().min(1).max(31),
+    interval: z._default(z.int().check(z.gte(1)).check(z.lte(3650)), 1),
+    billingDay: z.int().check(z.gte(1)).check(z.lte(31)),
     nextDate: date,
     category: z.enum(["Subscription", "Bill", "Utility"]),
-    notes: z.string().max(10000).default(""),
-    icon: z.string().regex(/^[a-z0-9_-]{1,70}$/),
-    color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    notes: z._default(z.string().check(z.maxLength(10000)), ""),
+    icon: z.string().check(z.regex(/^[a-z0-9_-]{1,70}$/)),
+    color: z.string().check(z.regex(/^#[0-9a-fA-F]{6}$/)),
     isTrial: z.boolean(),
-    remindBeforeDays: z.number().int().min(0).max(365),
-    website: z.string().max(255).optional(),
-    image: z
-      .string()
-      .max(100000)
-      .regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/)
-      .optional(),
-    payments: z.array(payment).default([]),
-    paid: z
-      .string()
-      .regex(/^\d{4}-(0[1-9]|1[012])$/)
-      .optional(),
-    paused: z.boolean().optional(),
-    demo: z.boolean().optional(),
-    archived: z.boolean().optional(),
+    remindBeforeDays: z.int().check(z.gte(0)).check(z.lte(365)),
+    website: z.optional(z.string().check(z.maxLength(255))),
+    image: z.optional(
+      z
+        .string()
+        .check(z.maxLength(100000))
+        .check(z.regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/)),
+    ),
+    payments: z._default(z.array(payment), []),
+    paid: z.optional(z.string().check(z.regex(/^\d{4}-(0[1-9]|1[012])$/))),
+    paused: z.optional(z.boolean()),
+    canceled: z.optional(z.boolean()),
+    muted: z.optional(z.boolean()),
+    renewal: z.optional(z.enum(["auto", "manual", "end"])),
+    channel: z.optional(z.string().check(z.maxLength(40))),
+    purpose: z.optional(z.string().check(z.maxLength(40))),
+    manageUrl: z.optional(
+      z.union([
+        z.literal(""),
+        z
+          .url()
+          .check(z.maxLength(1024))
+          .check(z.refine((x) => new URL(x).protocol === "https:")),
+      ]),
+    ),
+    customReminder: z.optional(z.boolean()),
+    decisions: z.optional(z.record(date, z.union([date, z.literal("skip")]))),
+    changes: z.optional(
+      z.array(z.object({ on: date, price, currency })).check(z.maxLength(200)),
+    ),
+    stopped: z.optional(date),
+    created: z.optional(date),
+    series: z.optional(
+      z.object({
+        uid: z.string().check(z.regex(/^[a-zA-Z0-9_-]+@subs[.]3kkk[.]cn$/)),
+        signature: z.string().check(z.maxLength(1200)),
+        sequence: z.int().check(z.nonnegative()),
+        status: z.enum(["exported", "confirmed"]),
+      }),
+    ),
+    calendar: z.optional(
+      z.object({
+        uid: z
+          .string()
+          .check(z.regex(/^[a-zA-Z0-9_-]+@subs[.]3kkk[.]cn$/))
+          .check(z.maxLength(110)),
+        status: z.enum(["exported", "confirmed", "none"]),
+        signature: z.string().check(z.maxLength(350)),
+        sequence: z.int().check(z.nonnegative()),
+      }),
+    ),
+    demo: z.optional(z.boolean()),
+    archived: z.optional(z.boolean()),
   })
-  .refine(
-    (b) =>
-      Number(b.price.toFixed(places(b.currency))) === b.price &&
-      (!spans[b.frequency] ||
-        iso(inMonth(local(b.nextDate), b.billingDay)) === b.nextDate) &&
-      new Set(b.payments.map((p) => p.due)).size === b.payments.length,
+  .check(
+    z.refine(
+      (b) =>
+        Number(b.price.toFixed(places(b.currency))) === b.price &&
+        (!spans[b.frequency] ||
+          iso(inMonth(local(b.nextDate), b.billingDay)) === b.nextDate) &&
+        new Set(b.payments.map((p) => p.due)).size === b.payments.length,
+    ),
   );
 const headers = [
   "name",
@@ -96,7 +121,14 @@ const headers = [
   "color",
   "website",
   "paused",
+  "canceled",
+  "muted",
   "demo",
+  "renewal",
+  "channel",
+  "purpose",
+  "manageUrl",
+  "customReminder",
 ];
 const safeText = (x) =>
   typeof x === "string" && /^[=+\-@\t\r'＝＋－＠]/.test(x) ? "'" + x : x;
@@ -150,7 +182,14 @@ function readCSV(text) {
       interval: Number(r.interval || 1),
       isTrial: bool(r.isTrial),
       paused: bool(r.paused),
+      canceled: bool(r.canceled),
+      muted: bool(r.muted),
       demo: bool(r.demo),
+      renewal: r.renewal || "auto",
+      channel: r.channel?.replace(/^'/, "") || "",
+      purpose: r.purpose?.replace(/^'/, "") || "",
+      manageUrl: r.manageUrl || "",
+      customReminder: r.customReminder ? bool(r.customReminder) : undefined,
       remindBeforeDays: Number(r.remindBeforeDays || 3),
       color: r.color || "#5470ab",
       icon: r.icon || "custom",
@@ -163,7 +202,11 @@ export function preview(text, csv, existing) {
   const raw = csv ? readCSV(text) : JSON.parse(text);
   const decoded = Array.isArray(raw) ? { bills: raw } : raw;
   const config = decoded.config ? preferences.parse(decoded.config) : null;
-  const rows = z.array(bill).max(3000).parse(decoded.bills).map(migrate);
+  const rows = z
+    .array(bill)
+    .check(z.maxLength(3000))
+    .parse(decoded.bills)
+    .map(migrate);
   const key = (b) =>
     JSON.stringify([
       b.name.trim().toLowerCase(),
@@ -173,6 +216,8 @@ export function preview(text, csv, existing) {
       b.frequency,
       b.interval || 1,
       !!b.archived,
+      !!b.canceled,
+      b.renewal || "auto",
     ]);
   const keys = new Set(existing.map(key)),
     ids = new Set(existing.map((b) => b.id)),

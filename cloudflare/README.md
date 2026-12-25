@@ -23,3 +23,6 @@ GET /api/health 检查 D1 可读性并显示上次调度时间（Unix 秒）。�
 本地联调服务启动后，可用 TEST_CONFLICT=1 python tests/browser.py 复测离线并发编辑，选择云端版本并再次支付，验证两端恢复同步。python tests/width.py 覆盖六档宽度的首页、设置页和添加表单，包括滚动条、溢出与原生滚动操作。默认可执行文件为 /usr/bin/chromium，也可以设置 CHROME_PATH。源码包包含 .github/workflows/checks.yml，在 GitHub 仓库根目录使用时会运行测试与构建，不会自动发布或访问正式账户。
 
 生产环境检查 HTTPS 首页与 /api/health，确认 Worker 绑定和触发器，观察一次定时任务心跳。请在已授权的浏览器上单独测试 Web Push 送达。模拟推送测试只检查签名和失效订阅处理，无法代替真实网络、系统权限和设备节电模式下的送达测试。
+
+
+4.2 使用单独的 send_email 绑定 FEEDBACK，destination_address 限制为 wzuu2026@gmail.com，发送身份 feedback@e.3kkk.cn。服务端发送失败会清除本次去重记录以支持重试。此绑定与原账户邮件分离。测试环境使用内存邮件接收器。AI 功能由浏览器直连用户自选 HTTPS 地址，Worker 不代理密钥或识别内容。

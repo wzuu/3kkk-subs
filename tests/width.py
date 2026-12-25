@@ -24,10 +24,9 @@ with sync_playwright() as w:
  p.click('[aria-label="添加账单"]')
  check('edit')
  p.keyboard.press('Escape')
- for n in ('stats','alerts','me','account','notifications','payments','history','preferences','rates','data','privacy','terms','feedback','about','guide'):
+ for n in ('stats','alerts','me','ai','notifications','payments','history','preferences','rates','data','privacy','terms','feedback','about','guide'):
   if not p.locator('[data-page='+n+']').count():p.click('[data-page=me]')
   p.click('[data-page='+n+']')
-  if n=='account':p.click('text=注册')
   check(n)
   if n not in ('stats','alerts','me'):p.click('[aria-label=返回]');p.wait_for_selector('.menu')
  assert not errors,errors
