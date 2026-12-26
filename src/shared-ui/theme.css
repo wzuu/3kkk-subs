@@ -1,0 +1,43 @@
+:root {
+  --sk-accent: #2663cc;
+  --sk-focus: #4088f4;
+  --sk-overlay: rgb(14 24 42 / 0.28);
+  --sk-radius: 12px;
+}
+.dark,
+[data-theme="dark"],
+[data-sk-theme="dark"] {
+  --sk-accent: #9ec6ff;
+  --sk-focus: #95c4ff;
+  --sk-overlay: rgb(3 6 14 / 0.48);
+}
+img.sk-avatar {
+  object-fit: cover;
+  flex: none;
+  border-radius: 50%;
+}
+.sk-button {
+  cursor: pointer;
+  border-radius: var(--sk-radius);
+  transition: filter 0.14s ease;
+}
+.sk-button:not(:disabled):hover {
+  filter: brightness(0.95);
+}
+.sk-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+dialog[data-sk-modal]::backdrop {
+  background-color: var(--sk-overlay);
+  backdrop-filter: blur(5px);
+}
+:is(.sk-button, dialog[data-sk-modal] button):focus-visible {
+  outline: 2px solid var(--sk-focus);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk-button {
+    transition: none;
+  }
+}

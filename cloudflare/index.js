@@ -1,3 +1,4 @@
+import { usage,clearStore } from "./storage.js"
 import {accountPage} from './account.js'
 import {summary,desktop,cors} from './widgets.js'
 import site from './static.js'
@@ -250,7 +251,7 @@ async function api(req,env,url){
  const devices=(await q('SELECT id,created,device,expires FROM sessions WHERE uid=? AND expires>? ORDER BY created DESC',u.id,time).all()).results
  const backups=(await q('SELECT version,saved FROM revisions WHERE uid=? ORDER BY version DESC',u.id).all()).results
  const profile=central&&req.headers.get('Origin')===url.origin?await one('SELECT created FROM users WHERE id=?',u.id):null
- return reply({devices,backups,user:u,...profile})
+ return reply({devices,backups,user:u,...profile,...(profile?{usage:await usage(one,u.id)}:{})})
  }
  if(path==='snapshot'){
  const r=await one('SELECT payload FROM revisions WHERE uid=? AND version=?',u.id,z.number().int().parse(data.version))
@@ -271,12 +272,13 @@ async function api(req,env,url){
  await subscribe(env,data,u,time,caps)
  return reply({ok:true})
  }
- if(path==='delete'||path==='password'){
+ const clearing=path==='clear-store'&&central&&req.headers.get('Origin')===url.origin
+ if(path==='delete'||path==='password'||clearing){
  await limit('reauth:'+u.id,8)
  const auth=await one('SELECT password FROM users WHERE id=?',u.id)
  if(/^(google|github):/.test(u.handle)){
  const device=await one('SELECT created FROM sessions WHERE id=?',u.sid)
- check(path==='delete'&&device.created>time-300&&data.password==='DELETE','reauth',403)
+ check((path==='delete'||clearing)&&device.created>time-300&&data.password===(clearing?'CLEAR':'DELETE'),'reauth',403)
  }else{
   const result=await verifyPassword(secret.parse(data.password),env.PEPPER,auth.password)
   check(result.ok,'credentials',403)
@@ -284,6 +286,10 @@ async function api(req,env,url){
    auth.password=await password(data.password,env.PEPPER)
    await q('UPDATE users SET password=? WHERE id=?',auth.password,u.id).run()
   }
+ }
+ if(clearing){
+ await clearStore(data,u.id,time,q,env.DB,check)
+ return reply({ok:true})
  }
  if(path==='delete'){
  await q('DELETE FROM users WHERE id=? AND password=?',u.id,auth.password).run()
@@ -312,7 +318,7 @@ export default {
  return env.ASSETS.fetch(new Request(url.origin+asset))
  }
  if(url.pathname.startsWith('/api/')){
- const allowed=origin===url.origin||(origin==='https://copy.3kkk.cn'&&['/api/profile','/api/copy'].includes(url.pathname))||(origin==='https://subs.3kkk.cn'&&!['/api/desktop','/api/copy','/api/export'].includes(url.pathname))||(origin===desktop&&['/api/widget-ticket','/api/profile','/api/logout','/api/desktop'].includes(url.pathname))
+ const allowed=origin===url.origin||(origin==='https://copy.3kkk.cn'&&['/api/profile','/api/copy'].includes(url.pathname))||(origin==='https://subs.3kkk.cn'&&!['/api/desktop','/api/copy','/api/export','/api/clear-store'].includes(url.pathname))||(origin===desktop&&['/api/widget-ticket','/api/profile','/api/logout','/api/desktop'].includes(url.pathname))
  if(!allowed&&(origin||req.method!=='GET'))return reply({error:'origin'},403)
  const extra={'Vary':'Origin','Access-Control-Allow-Origin':origin||url.origin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-3KKK'}
  const res=req.method==='OPTIONS'?new Response(null,{status:204}):await dispatch()

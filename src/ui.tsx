@@ -1,3 +1,4 @@
+import { Modal } from "./shared-ui";
 import { GlassLayer } from "./components/liquid-glass/glass-layer";
 import React from "react";
 
@@ -69,21 +70,12 @@ export function PanelGlass({ primary = false }: { primary?: boolean }) {
   );
 }
 export function Panel({ kind, close, children }: any) {
-  const ref = React.useRef<HTMLDialogElement>(null);
-  React.useLayoutEffect(() => {
-    const el = ref.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
   return createPortal(
-    <dialog
-      ref={ref}
+    <Modal
+      dismiss={close}
       className={"panel panel-" + kind}
       aria-labelledby="panel-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
+
       onClick={(e) => {
         const r = e.currentTarget.getBoundingClientRect();
         if (
@@ -97,7 +89,7 @@ export function Panel({ kind, close, children }: any) {
       }}
     >
       {children}
-    </dialog>,
+    </Modal>,
     document.body,
   );
 }

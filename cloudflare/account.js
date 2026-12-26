@@ -33,7 +33,7 @@ output:not(:empty){display:block;margin:0 0 16px;padding:14px 18px;border-radius
 #devices small{display:block}dialog{width:min(400px,94vw);border:0;border-radius:20px;padding:26px;color:inherit;box-shadow:0 18px 80px #152f5525}
 dialog::backdrop{background:#14213c55;backdrop-filter:blur(5px)}dialog .actions{justify-content:flex-end;margin-top:20px}
 @media(max-width:740px){main{display:block;margin:20px auto;padding:0 14px}.person{margin:0}nav{display:flex;overflow:auto}nav a{padding:10px;white-space:nowrap}nav svg{display:none}section{padding:20px}h1{font-size:22px;margin:12px 0}}
-</style>
+#stores{margin-bottom:20px}button:disabled{opacity:.4;cursor:default}</style>
 <header><div class="brand"><img src="/bills.svg" width="34" height="34" alt="">三块<span>账户中心</span></div><a href="${destination(app)}">← 返回${app === "copy" ? "随手复制" : app === "subs" ? "订阅" : "起始页"}</a></header>
 <main id="member" hidden>
 <aside><div class="person"><img id="avatar" alt="" src="/bills.svg" referrerpolicy="no-referrer"><div><b id="name"></b><small id="method"></small></div></div>
@@ -58,7 +58,7 @@ dialog::backdrop{background:#14213c55;backdrop-filter:blur(5px)}dialog .actions{
 <div data-panel="sessions" hidden><section><h2>登录设备</h2><p>移除设备后，该设备需要重新登录。</p><div id="devices"></div></section>
 <section><h2>当前浏览器</h2><p>退出后此浏览器上的三块站点将切换到游客模式。</p><button id="logout">退出当前浏览器</button></section>
 <section><h2>退出全部设备</h2><p>包括当前浏览器。请先确认修改已同步。</p><button class="danger" id="all">退出全部设备</button></section></div>
-<div data-panel="data" hidden><section><h2>导出个人数据</h2><p>下载账户资料、当前账单、复制资料、桌面设置和手动备份。文件可能包含位置与金额，请妥善保管。</p><button id="export">下载 JSON 文件</button></section>
+<div data-panel="data" hidden><section><h2>云端存储</h2><p>显示已同步到云端的资料大小和版本，不含本机草稿、游客数据或尚未上传的改动。桌面和手动备份可分别清理。</p><div id="stores"></div><button id="refreshStores">刷新状态</button></section><section><h2>导出个人数据</h2><p>下载账户资料、当前账单、复制资料、桌面设置和手动备份。文件可能包含位置与金额，请妥善保管。</p><button id="export">下载 JSON 文件</button></section>
 <section><h2>注销账户</h2><p>永久删除云端资料、账单、桌面配置与备份，并退出全部设备。浏览器中的游客数据不会被删除。</p><button class="danger" id="remove">注销账户</button></section></div>
 </article></main>
 <p id="loading">正在读取账户…</p>
@@ -78,7 +78,7 @@ async function api(path,data){
 function run(fn){return async event=>{
  event?.preventDefault()
  try{await fn(event)}catch(e){
- const msg=({credentials:'当前密码不正确。',reauth:'请在账户安全中重新验证身份，再于 5 分钟内输入 DELETE。',invalid:'请检查填写内容。',slowDown:'操作频繁，请稍后重试。'})[e.message]||'操作失败，请稍后再试。'
+ const msg=({credentials:'当前密码不正确。',conflict:'云端资料已更新，请刷新状态后重试。',reauth:'请在账户安全中重新验证身份，5 分钟内按弹窗提示输入确认词。',invalid:'请检查填写内容。',slowDown:'操作频繁，请稍后重试。'})[e.message]||'操作失败，请稍后再试。'
  el('loading').textContent=msg;tell(msg)
  }
 }}
@@ -98,13 +98,32 @@ function confirmAction(title,details,fn,proof=false){
 }
 el('cancel').onclick=()=>el('modal').close()
 el('approve').onsubmit=run(async()=>{const value=el('proof').value;el('proof').value='';el('modal').close();await task(value)})
+const labels={desktop:'个人起始页',backup:'起始页手动备份',subs:'三块订阅',copy:'Copy 常用语'}
+function formatSize(n){return n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB'}
+function renderUsage(usage){
+ el('stores').replaceChildren(...Object.entries(labels).map(([key,label])=>{
+ const {bytes,version,history=0}=usage[key]
+ const row=document.createElement('div'),info=document.createElement('div'),title=document.createElement('b'),meta=document.createElement('small'),button=document.createElement('button')
+ row.className='row';title.textContent=label+' · '+formatSize(bytes+history)
+ meta.textContent=(version?(bytes+history?'云端版本 v'+version:'云端已清空'):'暂无同步记录')+(history?' · 含历史 '+formatSize(history):'')
+ info.append(title,document.createElement('br'),meta)
+ button.className='danger';button.textContent='清理';button.disabled=!(bytes+history)
+ button.setAttribute('aria-label','清理'+label)
+ button.onclick=()=>confirmAction('清理「'+label+'」？','此操作不可撤销。'+(key==='subs'?'账单及全部历史版本将删除。':'')+'仅清理该项云端数据，设备同步后会更新。请先导出所需资料。'+(provider?'请在账户安全中重新验证后，5 分钟内输入 CLEAR。':'请输入当前密码。'),async password=>{
+ await api('clear-store',{key,version,password});await load();tell(label+'已清理')
+ },true)
+ row.append(info,button);return row
+ }))
+}
+el('refreshStores').onclick=run(async()=>{renderUsage((await api('account',{})).usage);tell('状态已刷新')})
 const date=n=>new Date(n*1000).toLocaleDateString('zh-CN')
 async function load(){
  const {user}=await api('session')
  if(!user)return location.replace(login)
  uid=user.id
- const {devices,created}=await api('account',{})
+ const {devices,created,usage}=await api('account',{})
  provider=user.handle.startsWith('google:')?'Google':user.handle.startsWith('github:')?'GitHub':''
+ renderUsage(usage)
  const avatar=el('avatar')
  avatar.onerror=()=>{avatar.onerror=null;avatar.src='/bills.svg'}
  avatar.src=user.avatar||'/bills.svg'

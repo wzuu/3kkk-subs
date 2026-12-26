@@ -290,3 +290,60 @@ test("Copy shares identity but can only access its own versioned library", async
     /const target='https:\/\/copy\.3kkk\.cn\/'/,
   );
 });
+test("per-store erasure requires proof, preserves siblings and rejects stale uploads", async () => {
+  const call = setup(),
+    password = crypto.randomUUID();
+  const r = await call("/api/register", id, "", {
+    handle: "storage-test",
+    password,
+  });
+  const c = cookie(r),
+    uid = (await r.json()).user.id;
+  const request = (path, data = {}, origin = id) =>
+    call("/api/" + path, origin, c, { uid, ...data });
+  const payload = JSON.stringify({ items: [], groups: ["三块"] });
+  for (const live of [false, true])
+    assert.equal(
+      (await request("desktop", { version: 0, payload, live })).status,
+      200,
+    );
+  assert.equal((await request("copy", { version: 0, payload })).status, 200);
+  for (const revision of [0, 1])
+    assert.equal((await request("save", { revision, bills: [] })).status, 200);
+  const stats = async () => (await (await request("account")).json()).usage;
+  const before = await stats();
+  assert.equal(before.desktop.bytes, Buffer.byteLength(payload));
+  assert.ok(before.subs.history > 0);
+  const clear = { version: 1, key: "desktop", password };
+  assert.equal((await request("clear-store", clear, subs)).status, 403);
+  assert.equal(
+    (await request("clear-store", { ...clear, password: crypto.randomUUID() }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await request("clear-store", { ...clear, version: 2 })).status,
+    409,
+  );
+  assert.deepEqual(await stats(), before);
+  for (const key of ["desktop", "backup", "copy", "subs"]) {
+    const state = await stats();
+    const res = await request("clear-store", {
+      key,
+      password,
+      version: state[key].version,
+    });
+    assert.equal(res.status, 200);
+    const after = await stats();
+    for (const k in state) if (k !== key) assert.deepEqual(after[k], state[k]);
+    assert.equal(after[key].bytes, 0);
+    assert.equal(after[key].version, state[key].version + 1);
+  }
+  assert.equal((await stats()).subs.history, 0);
+  assert.equal((await request("copy", { version: 1, payload })).status, 409);
+  assert.equal(
+    (await request("desktop", { version: 1, payload, live: true })).status,
+    409,
+  );
+  assert.equal((await request("save", { revision: 2, bills: [] })).status, 409);
+});

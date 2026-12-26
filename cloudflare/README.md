@@ -55,3 +55,7 @@ GET /api/health 检查 D1 可读性并显示上次调度时间（Unix 秒）。�
 ### Copy 与账户头像
 
 已有数据库先执行 cloudflare/copy.sql，再发布账户 Worker。新数据库使用 schema.sql。copy.3kkk.cn 通过 /login?app=copy 返回，/api/copy 按会话和用户 ID 隔离资料。版本不符返回 409。账户导出包含 Copy 资料，注销账户时级联删除。头像仅接受 GitHub 或 Google 返回的受信任地址，无头像时使用三块图标。
+
+### 云端存储管理
+
+账户中心「数据与隐私」显示起始页、手动备份、订阅（含历史）和 Copy 的有效负载字节数与云端版本。清理接口仅接受来自账户中心的请求，验证密码或近期第三方会话和 CLEAR 确认词，校验快照版本。清理后版本递增，桌面和 Copy 以 JSON null 表示重置，订阅在 D1 批处理中同步清除历史。浏览器的游客资料、本地壁纸和本地恢复点不在清理范围内。前端 src/shared-ui 源自 3kkk-startpage 的 packages/ui/core。

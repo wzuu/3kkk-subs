@@ -1,3 +1,4 @@
+import { Avatar, Button } from "./shared-ui";
 import { Columns } from "./ui";
 import React, { useState, useEffect } from "react";
 import {
@@ -273,13 +274,7 @@ export function Menu({ t, cloud, base, count, zh }: any) {
               : goTo("account")
           }
         >
-          <span>
-            {
-              Array.from(
-                String(cloud.user?.alias || cloud.user?.handle || ""),
-              )[0]
-            }
-          </span>
+          <Avatar src={cloud.user?.avatar} size={40} />
           <div>
             <strong>{cloud.user?.alias || cloud.user?.handle}</strong>
             <small>{t("Account center", "账户中心")}</small>
@@ -387,7 +382,7 @@ export function Welcome({ t, setZh, zh, persist, bills, guide, Logo }: any) {
           ][step]
         }
       </p>
-      <button
+      <Button
         className="solid"
         onClick={() =>
           step < 2 ? next(step + 1) : guide ? goTo("calendar") : persist([])
@@ -398,7 +393,7 @@ export function Welcome({ t, setZh, zh, persist, bills, guide, Logo }: any) {
           : guide
             ? t("Go to calendar", "前往日历")
             : t("Start empty", "从空白开始")}
-      </button>
+      </Button>
       {!guide && (
         <>
           <div className="startOptions">
