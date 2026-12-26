@@ -227,6 +227,7 @@ export function Menu({ t, cloud, base, count, zh }: any) {
     [
       t("Preferences", "偏好设置"),
       [
+        ...(cloud.uid ? [["account", cloud.label]] : []),
         ["rates", base],
         ["ai", ""],
         ["preferences", zh ? "简体中文" : "English"],
@@ -246,11 +247,28 @@ export function Menu({ t, cloud, base, count, zh }: any) {
   ];
   return (
     <>
+      {!cloud.uid && location.hostname === "subs.3kkk.cn" && (
+        <button
+          className="identity"
+          onClick={() => location.assign("https://id.3kkk.cn/login?app=subs")}
+        >
+          <img width="40" src="/bills.svg" alt="" />
+          <div>
+            <strong>{t("Sign in to 三块", "登录三块")}</strong>
+            <small>{t("Guest · saved locally", "游客数据仅保存在本机")}</small>
+          </div>
+          <ChevronRight size={17} />
+        </button>
+      )}
       {cloud.uid && (
         <button
           className="identity"
           data-page="account"
-          onClick={() => goTo("account")}
+          onClick={() =>
+            location.hostname === "subs.3kkk.cn"
+              ? location.assign("https://id.3kkk.cn/account?app=subs")
+              : goTo("account")
+          }
         >
           <span>
             {
@@ -261,7 +279,7 @@ export function Menu({ t, cloud, base, count, zh }: any) {
           </span>
           <div>
             <strong>{cloud.user?.alias || cloud.user?.handle}</strong>
-            <small>{cloud.label}</small>
+            <small>{t("Account center", "账户中心")}</small>
           </div>
           <ChevronRight size={17} />
         </button>
@@ -381,6 +399,16 @@ export function Welcome({ t, setZh, zh, persist, bills, guide, Logo }: any) {
       {!guide && (
         <>
           <div className="startOptions">
+            {location.hostname === "subs.3kkk.cn" && (
+              <button
+                className="loginLink"
+                onClick={() =>
+                  location.assign("https://id.3kkk.cn/login?app=subs")
+                }
+              >
+                {t("Sign in", "登录三块")}
+              </button>
+            )}
             <button onClick={() => persist(bills)}>
               {t("Keep demo", "保留演示")}
             </button>

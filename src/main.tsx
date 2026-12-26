@@ -1,4 +1,6 @@
 import "./style.css";
+import "./layout.css";
+import { useSplitLayout } from "./layout";
 import { iso, local, start } from "./model";
 
 import { Dock, Welcome, Status } from "./pages";
@@ -52,6 +54,7 @@ import { useAppState } from "./useAppState";
 const BillPanel = React.lazy(() => import("./BillPanel"));
 const SecondaryPage = React.lazy(() => import("./SecondaryPage"));
 function Home({ zh, setZh, theme, setTheme }: any) {
+  const split = useSplitLayout();
   const model = useAppState({ zh, setZh, theme, setTheme });
   const {
     page,
@@ -106,12 +109,16 @@ function Home({ zh, setZh, theme, setTheme }: any) {
     </div>
   );
   return (
-    <main className="appRoot">
+    <main
+      className="appRoot"
+      data-layout={split ? "split" : "compact"}
+      data-screen={newUser && page === "calendar" ? "welcome" : page}
+    >
       <Status {...{ t, cloud, page }} />
       {page === "calendar" && newUser ? (
         <Welcome {...{ t, bills, zh, setZh, persist, Logo }} />
       ) : page === "calendar" ? (
-        <CalendarPage {...model} />
+        <CalendarPage {...model} split={split} />
       ) : (
         <React.Suspense fallback={loading}>
           <SecondaryPage {...model} />
@@ -172,11 +179,16 @@ class AppBoundary extends React.Component<
     );
   }
 }
-createRoot(document.getElementById("root")!).render(
-  <AppBoundary>
-    <App />
-  </AppBoundary>,
-);
+import { reconcileSession } from "./cloud";
+reconcileSession()
+  .catch(() => {})
+  .then(() =>
+    createRoot(document.getElementById("root")!).render(
+      <AppBoundary>
+        <App />
+      </AppBoundary>,
+    ),
+  );
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   (window as any).installEvent = e;

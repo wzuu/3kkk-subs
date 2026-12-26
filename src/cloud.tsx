@@ -42,12 +42,27 @@ const errors: any = {
   storage: ["Storage full. Export a backup.", "本机空间不足，请导出备份。"],
 };
 const explain = (t: any, e: string) => t(...(errors[e] || errors.server));
+const central = location.hostname === "subs.3kkk.cn";
+let choosingMigration = false;
+export async function reconcileSession() {
+  if (!central || choosingMigration) return false;
+  const { user } = await api("session");
+  if (choosingMigration) return false;
+  const before = read(active);
+  if (user) {
+    if (before?.sid !== user.sid || before.alias !== user.alias)
+      write(active, user);
+  } else if (before) localStorage.removeItem(active);
+  if (before && before.id !== user?.id && !read(cache(before.id))?.dirty)
+    localStorage.removeItem(cache(before.id));
+  return before?.id !== user?.id;
+}
 export async function api(path: string, data?: any) {
   let r;
   try {
-    r = await fetch("/api/" + path, {
+    r = await fetch((central ? "https://id.3kkk.cn" : "") + "/api/" + path, {
       method: data ? "POST" : "GET",
-      credentials: "same-origin",
+      credentials: "include",
       cache: "no-store",
       headers: { "Content-Type": "application/json", "X-3KKK": "1" },
       body: data ? JSON.stringify(data) : undefined,
@@ -58,6 +73,7 @@ export async function api(path: string, data?: any) {
   }
   const json = await r.json().catch(() => ({ error: "server" }));
   if (!r.ok || json.error) throw Error(json.error || "server");
+  if (["login", "register", "recover"].includes(path)) choosingMigration = true;
   return json;
 }
 function enter(user: any) {
@@ -197,12 +213,6 @@ export function useCloud(t: any, apply: any, busy: boolean) {
     leave();
   }
   useEffect(() => {
-    if (!uid && location.search.includes("signedIn=1"))
-      api("session")
-        .then((r) => {
-          if (r.user) enter(r.user);
-        })
-        .catch(() => {});
     function changed(e: StorageEvent) {
       if (e.key === active && read(active)?.id !== uid) location.replace("/");
       if (uid && e.key === key && e.newValue) {
@@ -218,15 +228,26 @@ export function useCloud(t: any, apply: any, busy: boolean) {
     }
     window.addEventListener("storage", changed);
     const tick = () => {
-      if (uid && !document.hidden) sync();
+      if (document.hidden) return;
+      if (!central) return void sync();
+      reconcileSession()
+        .then((changed) => {
+          if (changed || read(active)?.id !== uid) location.reload();
+          else if (uid) sync();
+        })
+        .catch(() => {
+          if (uid) sync();
+        });
     };
-    if (uid) tick();
-    const timer = uid ? setInterval(tick, 30000) : undefined;
+    if (uid) sync();
+    const timer = uid || central ? setInterval(tick, 30000) : undefined;
+    window.addEventListener("focus", tick);
     window.addEventListener("online", tick);
     document.addEventListener("visibilitychange", tick);
     return () => {
       clearInterval(timer);
       window.removeEventListener("storage", changed);
+      window.removeEventListener("focus", tick);
       window.removeEventListener("online", tick);
       document.removeEventListener("visibilitychange", tick);
     };

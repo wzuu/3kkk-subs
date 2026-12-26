@@ -13,6 +13,7 @@
     "not_found_handling": "none"
   },
   "routes": [
+    {"pattern":"id.3kkk.cn","custom_domain":true,"zone_name":"3kkk.cn"},
     {
       "pattern": "subs.3kkk.cn/*",
       "zone_name": "3kkk.cn"

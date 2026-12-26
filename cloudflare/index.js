@@ -1,16 +1,18 @@
+import {accountPage} from './account.js'
 import {summary,desktop,cors} from './widgets.js'
 import site from './static.js'
 import {z} from 'zod'
 import {bill} from '../src/backup.js'
 import {runReminders,subscribe,sendMail} from './reminders.js'
-import {googleAuth} from './google.js'
+import {oauth} from './oauth.js'
+import {identity} from './identity.js'
 const encoder=new TextEncoder()
 const hex=bytes=>Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('')
 const token=(size=32)=>hex(crypto.getRandomValues(new Uint8Array(size)))
 const digest=async input=>hex(await crypto.subtle.digest('SHA-256',encoder.encode(input)))
 const now=()=>Math.floor(Date.now()/1000)
 const life=30*86400
-const cookie=(value,ttl=life)=>'__Host-subs='+value+'; Max-Age='+ttl+'; Path=/; HttpOnly; Secure; SameSite=Strict'
+const sessionCookie=(central,value,ttl=life)=>(central?'__Host-3kkk=':'__Host-subs=')+value+'; Max-Age='+ttl+'; Path=/; HttpOnly; Secure; SameSite=Strict'
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
 function reply(data,status=200,extra={}){return new Response(JSON.stringify(data),{status,headers:{...headers,...extra}})}
 function fail(reason,status=400){throw reply({error:reason},status)}
@@ -26,13 +28,15 @@ async function derive(secret,pepper,salt,iterations){
  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:encoder.encode(salt),iterations},key,256)
  return salt+'.'+hex(bits)
 }
+// Deployed Workers impose a 100,000-iteration limit. Keep the existing salt and PEPPER format.
+const workFactor=typeof WebSocketPair==='undefined'?600000:100000
 async function password(secret,pepper,salt=token(16)){
- return derive(secret,pepper,salt,600000)
+ return derive(secret,pepper,salt,workFactor)
 }
 async function verifyPassword(secret,pepper,stored){
  const salt=String(stored||'').split('.')[0]
- if(equal(stored,await derive(secret,pepper,salt,600000)))return {ok:true,upgrade:false}
- if(equal(stored,await derive(secret,pepper,salt,100000)))return {ok:true,upgrade:true}
+ if(equal(stored,await password(secret,pepper,salt)))return {ok:true,upgrade:false}
+ if(workFactor>100000&&equal(stored,await derive(secret,pepper,salt,100000)))return {ok:true,upgrade:true}
  return {ok:false,upgrade:false}
 }
 const secret=z.string().min(12).max(128)
@@ -44,7 +48,7 @@ async function api(req,env,url){
  const q=(sql,...args)=>env.DB.prepare(sql).bind(...args)
  const one=(sql,...args)=>q(sql,...args).first()
  const time=now()
- const caps={mail:!!(env.EMAIL&&env.MAIL_FROM),google:!!(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),vapid:env.VAPID_PUBLIC||null}
+ const caps={github:!!(env.GITHUB_CLIENT_ID&&env.GITHUB_CLIENT_SECRET),mail:!!(env.EMAIL&&env.MAIL_FROM),google:!!(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),vapid:env.VAPID_PUBLIC||null}
  const hash=(s)=>digest(env.PEPPER+':'+s)
  async function limit(key,max,seconds=600){
  const k=await hash(key+':'+Math.floor(time/seconds))
@@ -52,7 +56,9 @@ async function api(req,env,url){
  check(result.n<=max,'slowDown',429)
  }
  const ip=req.headers.get('CF-Connecting-IP')||'local'
- const sessionToken=req.headers.get('cookie')?.match(/(?:^|;\s*)__Host-subs=([a-f0-9]{64})(?:;|$)/)?.[1]
+ const central=url.hostname==='id.3kkk.cn'
+ const cookie=(...args)=>sessionCookie(central,...args)
+ const sessionToken=req.headers.get('cookie')?.match(central?/(?:^|;\s*)__Host-3kkk=([a-f0-9]{64})(?:;|$)/:/(?:^|;\s*)__Host-subs=([a-f0-9]{64})(?:;|$)/)?.[1]
  async function session(){
  if(!sessionToken)return null
  return one('SELECT s.id AS sid,u.id,u.alias,u.handle,u.revision,u.changed,s.prefs FROM sessions s JOIN users u ON s.uid=u.id WHERE digest=? AND expires>?',await hash(sessionToken),time)
@@ -63,7 +69,7 @@ async function api(req,env,url){
  await env.DB.batch([
  q('DELETE FROM sessions WHERE uid=? AND (expires<=? OR digest=?)',uid,time,await hash(sessionToken||'')),
  q('INSERT INTO sessions(id,uid,digest,device,created,expires) VALUES(?,?,?,?,?,?)',id,uid,await hash(raw),device,time,time+life)])
- if(redirect)return new Response(null,{status:303,headers:{...headers,location:'/?signedIn=1','Set-Cookie':cookie(raw)}})
+ if(redirect)return new Response(null,{status:303,headers:{...headers,location:redirect,'Set-Cookie':cookie(raw)}})
  const user=await one('SELECT id,handle,alias,revision,changed FROM users WHERE id=?',uid)
  return reply({user:{...user,sid:id},recovery},200,{'Set-Cookie':cookie(raw)})
  }
@@ -96,14 +102,27 @@ async function api(req,env,url){
    try{return reply(summary(JSON.parse(user.payload),JSON.parse(user.prefs||'{}'),url.searchParams))}
    catch(e){if(e instanceof RangeError)return reply({error:'invalid'},400);throw e}
  }
- if(path==='session'&&req.method==='GET')return reply({user:await session(),caps})
- if(path.startsWith('google/')&&caps.google&&req.method==='GET'){
+ if(path==='session'&&req.method==='GET')return reply({user:await session()??null,caps})
+ const route=url.pathname.match(/^\/oauth\/(github|google)\/(start|callback)$/)
+ if(central&&route&&req.method==='GET'){
+ const [,provider,step]=route
+ check(caps[provider],'disabled',404)
  await limit('oauth:'+ip,30)
- return googleAuth({env,url,req,one,q,issue,token,hash,check,time,headers})
+ let reason='start',retry=''
+ try{return await oauth({remember:app=>{if(['subs','account','account-subs','security'].includes(app))retry='&app='+app},stage:value=>{reason=value},env,url,req,one,q,issue,token,hash,check,time,headers,provider,step})}
+ catch{
+ // Only emit fixed stage codes. Never log request URLs, codes, tokens or provider responses.
+ console.warn('oauth-failure',provider,reason)
+ return new Response(null,{status:303,headers:{...headers,location:'/?error=oauth&reason='+reason+retry}})
+ }
+ }
+ if(central&&path==='profile'&&req.method==='GET'){
+ const user=await session()
+ return reply({user:user?{id:user.id,alias:user.alias}:null})
  }
  check(req.method==='POST','method',405)
- check(req.headers.get('Origin')===url.origin&&req.headers.get('Content-Type')?.split(';')[0]==='application/json'&&req.headers.get('X-3KKK')==='1','origin',403)
- const size=path==='save'?750000:9000
+ check((central||req.headers.get('Origin')===url.origin)&&req.headers.get('Content-Type')?.split(';')[0]==='application/json'&&req.headers.get('X-3KKK')==='1','origin',403)
+ const size=['desktop','save'].includes(path)?750000:9000
  check(Number(req.headers.get('Content-Length')||0)<=size,'tooLarge',413)
  const stream=req.body?.getReader()
  check(stream)
@@ -177,12 +196,31 @@ async function api(req,env,url){
  return reply({ok:true},200,{'Set-Cookie':cookie('',0)})
  }
  check(u&&u.id===data.uid,'expired',401)
+ if(path==='logout-all'){
+ await q('DELETE FROM sessions WHERE uid=?',u.id).run()
+ return reply({ok:true},200,{'Set-Cookie':cookie('',0)})
+ }
  if(path==='pull'){
  if(data.revision===u.revision)return reply({revision:u.revision,changed:u.changed})
  const row=await one('SELECT revision,payload,changed FROM users WHERE id=?',u.id)
  return reply({revision:row.revision,changed:row.changed,bills:JSON.parse(row.payload)})
  }
  await limit('user:'+u.id,160,60)
+ if(central&&path==='desktop'){
+ // Select only fixed table names. Manual snapshots are independent of live updates.
+ const table=data.live===true?'desktop_sync':'desktop_configs'
+ if(data.payload===undefined){
+ const row=await one('SELECT version,CASE WHEN version=? THEN NULL ELSE payload END AS payload FROM '+table+' WHERE uid=?',Number.isSafeInteger(data.version)?data.version:-1,u.id)
+ return reply(row||{version:0})
+ }
+ const version=z.number().int().nonnegative().parse(data.version)
+ const payload=z.string().min(2).max(700000).parse(data.payload)
+ const saved=version===0?
+ await one('INSERT OR IGNORE INTO '+table+'(uid,version,payload) VALUES(?,1,?) RETURNING version',u.id,payload):
+ await one('UPDATE '+table+' SET payload=?,version=version+1 WHERE uid=? AND version=? RETURNING version',payload,u.id,version)
+ check(saved,'conflict',409)
+ return reply(saved)
+ }
  if(path==='save'){
  const revision=z.number().int().nonnegative().parse(data.revision)
  const list=ledger.parse(data.bills)
@@ -192,10 +230,18 @@ async function api(req,env,url){
  if(!result)fail('conflict',409)
  return reply(result)
  }
+ if(central&&req.headers.get('Origin')===url.origin&&path==='export'){
+ const profile=await one('SELECT handle,alias,created,payload FROM users WHERE id=?',u.id)
+ const desktop=await one('SELECT payload FROM desktop_sync WHERE uid=?',u.id)
+ const backup=await one('SELECT payload FROM desktop_configs WHERE uid=?',u.id)
+ const {payload,...personal}=profile
+ return reply({profile:personal,bills:JSON.parse(payload),desktop:desktop?JSON.parse(desktop.payload):null,backup:backup?JSON.parse(backup.payload):null})
+ }
  if(path==='account'){
  const devices=(await q('SELECT id,created,device,expires FROM sessions WHERE uid=? AND expires>? ORDER BY created DESC',u.id,time).all()).results
  const backups=(await q('SELECT version,saved FROM revisions WHERE uid=? ORDER BY version DESC',u.id).all()).results
- return reply({devices,backups,user:u})
+ const profile=central&&req.headers.get('Origin')===url.origin?await one('SELECT created FROM users WHERE id=?',u.id):null
+ return reply({devices,backups,user:u,...profile})
  }
  if(path==='snapshot'){
  const r=await one('SELECT payload FROM revisions WHERE uid=? AND version=?',u.id,z.number().int().parse(data.version))
@@ -219,7 +265,7 @@ async function api(req,env,url){
  if(path==='delete'||path==='password'){
  await limit('reauth:'+u.id,8)
  const auth=await one('SELECT password FROM users WHERE id=?',u.id)
- if(u.handle.startsWith('google:')){
+ if(/^(google|github):/.test(u.handle)){
  const device=await one('SELECT created FROM sessions WHERE id=?',u.sid)
  check(path==='delete'&&device.created>time-300&&data.password==='DELETE','reauth',403)
  }else{
@@ -243,16 +289,44 @@ async function api(req,env,url){
 export default {
  async fetch(req,env,ctx){
  const url=new URL(req.url)
+ if(url.protocol!=='https:'&&!env.DEV)return reply({error:'https'},403)
+ const central=url.hostname==='id.3kkk.cn'
+ const origin=req.headers.get('Origin')
+ if(central){
+ if(url.pathname==='/'||url.pathname==='/login'){
+ if(!url.searchParams.has('app')&&req.headers.get('Referer')?.startsWith('https://subs.3kkk.cn/'))url.searchParams.set('app','subs')
+ return identity(url)
+ }
+ if(url.pathname==='/account')return accountPage(url)
+ if(['/bills.svg','/favicon.ico','/icon-180.png'].includes(url.pathname)){
+ const asset=url.pathname==='/favicon.ico'?'/bills.svg':url.pathname
+ return env.ASSETS.fetch(new Request(url.origin+asset))
+ }
+ if(url.pathname.startsWith('/api/')){
+ const allowed=origin===url.origin||(origin==='https://subs.3kkk.cn'&&url.pathname!=='/api/desktop')||(origin===desktop&&['/api/widget-ticket','/api/profile','/api/logout','/api/desktop'].includes(url.pathname))
+ if(!allowed&&(origin||req.method!=='GET'))return reply({error:'origin'},403)
+ const extra={'Vary':'Origin','Access-Control-Allow-Origin':origin||url.origin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-3KKK'}
+ const res=req.method==='OPTIONS'?new Response(null,{status:204}):await dispatch()
+ for(const [key,value] of Object.entries(extra))res.headers.set(key,value)
+ return res
+ }
+ if(!url.pathname.startsWith('/oauth/'))return reply({error:'missing'},404)
+ }else{
  if(url.hostname==='widgets.internal'&&!['/api/widgets/summary','/api/auth/session'].includes(url.pathname))return reply({error:'missing'},404)
  if(url.hostname!=='widgets.internal'&&url.hostname!=='subs.3kkk.cn'&&!env.DEV)return new Response('Not found',{status:404})
  if(!url.pathname.startsWith('/api/'))return site.fetch(req,env)
- if(url.protocol!=='https:'&&!env.DEV)return reply({error:'https'},403)
+ // Old clients must refresh before using the centralized session.
+ if(!env.DEV&&url.hostname==='subs.3kkk.cn'&&url.pathname!=='/api/health')return reply({error:'upgrade'},410)
+ }
+ return dispatch()
+ async function dispatch(){
  try{return await api(req,env,url)}
  catch(e){
  if(e instanceof Response)return e
  if(e instanceof z.ZodError)return reply({error:'invalid'},400)
- console.error('api-failure',e.name)
+ console.error('api-failure',/iteration counts above/.test(e.message)?'iteration-cap':e.name)
  return reply({error:'server'},503)
+ }
  }
  },
  async scheduled(event,env,ctx){await runReminders(env)}

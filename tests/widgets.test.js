@@ -62,7 +62,7 @@ test("only the desktop can request a ticket, only one read while the source sess
       }),
       db,
     );
-  const site = "subs.3kkk.cn";
+  const site = "id.3kkk.cn";
   const issue = (origin) => post(site, "widget-ticket", {}, origin);
   assert.equal((await (await issue()).json()).authenticated, false);
   const auth = await post(

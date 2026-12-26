@@ -1,0 +1,175 @@
+/* Keep one DOM and one scroll owner when rotating or resizing. */
+.calendarLayout,
+.calendarOverview,
+.calendarAgenda {
+  display: contents;
+}
+.appRoot[data-layout="split"] {
+  max-width: 1040px;
+  --gutter: clamp(18px, 3vw, 40px);
+  padding-inline: max(var(--gutter), env(safe-area-inset-left))
+    max(var(--gutter), env(safe-area-inset-right));
+  padding-top: max(var(--safeT), min(5vh, 50px));
+  overflow: visible;
+  box-shadow: none;
+  background: transparent;
+}
+.appRoot[data-layout="split"] :is(.calendarLayout, .start),
+.appRoot[data-layout="split"]:is(
+    [data-screen="me"],
+    [data-screen="stats"],
+    [data-screen="alerts"]
+  )
+  .appPage
+  .settingsBody {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--gutter);
+  align-items: start;
+}
+.appRoot[data-layout="split"] :is(.calendarOverview, .calendarAgenda) {
+  display: block;
+  min-width: 0;
+}
+.appRoot[data-layout="split"] .day {
+  height: clamp(44px, 6.9vh, 64px);
+}
+.day[aria-pressed="true"] {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.selectedDay {
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+.selectedDay > .row:first-child {
+  justify-content: space-between;
+  gap: 8px;
+}
+.selectedDay h2 {
+  font-weight: 650;
+  font-size: 18px;
+  margin: 0;
+}
+.selectedDay > .row:first-child span,
+.selectedDay p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.selectedDay p {
+  margin: 14px 0 0;
+}
+.selectedDay .entry:last-child {
+  border: 0;
+  padding-bottom: 0;
+}
+.appRoot[data-layout="split"] .calendarAgenda .focus {
+  margin-top: 0;
+}
+.appRoot[data-layout="split"] .start > .row {
+  grid-column: 1/-1;
+}
+.appRoot[data-layout="split"] .start .sample {
+  grid-area: 2/1/7/2;
+  width: 100%;
+  height: clamp(220px, 42vh, 358px);
+  margin: 0;
+  align-self: center;
+}
+.appRoot[data-layout="split"] .start .sampleCalendar {
+  max-width: 320px;
+}
+.appRoot[data-layout="split"] .start > :not(.sample, .row) {
+  grid-column: 2;
+}
+.appRoot[data-layout="split"] .start {
+  row-gap: 10px;
+  align-items: center;
+}
+.appRoot[data-layout="split"][data-screen="welcome"] {
+  display: grid;
+  align-content: center;
+}
+.appRoot[data-layout="split"][data-screen="stats"] .settingsBody > .statHead {
+  grid-column: 1;
+}
+.appRoot[data-layout="split"][data-screen="stats"] .forecast {
+  grid-area: 2/1;
+}
+.appRoot[data-layout="split"][data-screen="stats"] .breakdown {
+  grid-area: 1/2/3/3;
+}
+.appRoot[data-layout="split"][data-screen="stats"] .insights {
+  grid-area: 3/1;
+}
+.appRoot[data-layout="split"][data-screen="stats"] .menuGroup {
+  grid-area: 3/2/6/3;
+}
+.appRoot[data-layout="split"][data-screen="stats"] .outlook {
+  grid-area: 4/1;
+}
+.appRoot[data-layout="split"][data-screen="stats"] .caption {
+  grid-area: 5/1;
+}
+.appRoot[data-layout="split"]:is([data-screen="alerts"], [data-screen="me"])
+  .settingsBody
+  > :not(.menuGroup),
+.appRoot[data-layout="split"] .settingsBody > .blank {
+  grid-column: 1/-1;
+}
+.appRoot[data-layout="split"][data-screen="me"]
+  .settingsBody:has(> .menuGroup:first-child)
+  > .menuGroup:last-child {
+  grid-column: 1;
+  grid-row: 2;
+}
+.appRoot[data-layout="split"]:not(
+    :is(
+      [data-screen="alerts"],
+      [data-screen="me"],
+      [data-screen="calendar"],
+      [data-screen="stats"],
+      [data-screen="welcome"],
+      [data-screen="guide"]
+    )
+  ) {
+  max-width: 660px;
+}
+@media (min-height: 760px) {
+  .appRoot[data-layout="split"] .calendarOverview {
+    position: sticky;
+    top: var(--safeT);
+  }
+}
+@media (max-height: 520px) {
+  .appRoot[data-layout="split"] {
+    padding-top: var(--safeT);
+  }
+  .appRoot[data-layout="split"] .start {
+    row-gap: 2px;
+  }
+  .appRoot[data-layout="split"] .start :is(p, h2, .solid, .steps) {
+    margin-block: 6px;
+  }
+  .appRoot[data-layout="split"] .start .sample {
+    height: 200px;
+  }
+}
+/* On portrait screens the reminder stays between the total and calendar. */
+.appRoot[data-layout="compact"] .calendarLayout {
+  display: flex;
+  flex-direction: column;
+}
+.appRoot[data-layout="compact"]
+  .calendarLayout
+  :is(.calendar, .heat, .upcoming) {
+  order: 1;
+}
+@media (orientation: portrait) and (min-width: 600px) {
+  .appRoot {
+    max-width: 570px;
+  }
+  .calendar .day {
+    height: 60px;
+  }
+}

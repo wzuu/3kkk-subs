@@ -1,0 +1,15 @@
+// Only known entry points may receive completed sign-ins.
+export function destination(app) {
+  switch (app) {
+    case "subs":
+      return "https://subs.3kkk.cn/";
+    case "account-subs":
+      return "https://id.3kkk.cn/account?app=subs";
+    case "account":
+      return "https://id.3kkk.cn/account";
+    case "security":
+      return "https://id.3kkk.cn/account#security";
+    default:
+      return "https://3kkk.cn/";
+  }
+}

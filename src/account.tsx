@@ -33,6 +33,7 @@ function Recovery({ t, value }: any) {
 }
 export function Account({ page, goTo, t, cloud, commit, bills }: any) {
   const { user, uid, call, status, caps, cap } = cloud;
+  const central = location.hostname === "subs.3kkk.cn";
   const [mode, choose] = useState("login"),
     [handle, setHandle] = useState(user?.handle || ""),
     [pass, setPass] = useState(""),
@@ -101,7 +102,11 @@ export function Account({ page, goTo, t, cloud, commit, bills }: any) {
     ready(r);
   }
   const isEmail = handle.includes("@"),
-    google = user?.handle.startsWith("google:"),
+    provider = user?.handle.startsWith("google:")
+      ? "Google"
+      : user?.handle.startsWith("github:")
+        ? "GitHub"
+        : "",
     locked = uid && status === "expired",
     auth = !uid || locked;
   const [failed, retry] = useState(false);
@@ -137,7 +142,18 @@ export function Account({ page, goTo, t, cloud, commit, bills }: any) {
           ({guest.length})
         </small>
       )}
-      {auth && created ? (
+      {auth && central ? (
+        <div className="stacked">
+          <a className="solid" href="https://id.3kkk.cn/login?app=subs">
+            {t("Sign in to 三块", "登录三块")}
+          </a>
+          {locked && (
+            <button className="minor" onClick={() => run(() => cloud.end())}>
+              {t("Return to guest", "返回游客模式")}
+            </button>
+          )}
+        </div>
+      ) : auth && created ? (
         <div className="stacked">
           <b>
             {t("Signed in", "已登录")} · {created.user.alias}
@@ -286,8 +302,19 @@ export function Account({ page, goTo, t, cloud, commit, bills }: any) {
                   ? t("Create account", "创建账号")
                   : t("Reset password", "重置密码")}
           </button>
+          {caps.github && (
+            <a
+              className="minor"
+              href="https://id.3kkk.cn/oauth/github/start?app=subs"
+            >
+              {t("Continue with GitHub", "使用 GitHub 登录")}
+            </a>
+          )}
           {caps.google && (
-            <a className="minor" href="/api/google/start">
+            <a
+              className="minor"
+              href="https://id.3kkk.cn/oauth/google/start?app=subs"
+            >
               {t("Continue with Google", "使用 Google 登录")}
             </a>
           )}
@@ -312,8 +339,13 @@ export function Account({ page, goTo, t, cloud, commit, bills }: any) {
           {page === "account" && (
             <>
               {" "}
+              {central && (
+                <a className="minor" href="https://id.3kkk.cn/account?app=subs">
+                  {t("Account center", "账户中心")} →
+                </a>
+              )}
               <div className="row">
-                <small>{google ? "Google" : user.handle}</small>
+                <small>{provider || user.handle}</small>
                 <button className="minor" onClick={cloud.sync}>
                   {t("Sync now", "立即同步")}
                 </button>
@@ -361,45 +393,49 @@ export function Account({ page, goTo, t, cloud, commit, bills }: any) {
                   {t("Merge guest bills", "合并游客账单")}
                 </button>
               )}
-              <label>
-                {t("Display name", "昵称")}
-                <div className="row">
-                  <input
-                    value={alias}
-                    maxLength={48}
-                    onChange={(e) => rename(e.target.value)}
-                  />
-                  <button
-                    className="minor"
-                    onClick={() =>
-                      run(async () => {
-                        await call("rename", { alias });
-                        const next = { ...user, alias };
-                        write(active, next);
-                        cloud.setUser(next);
-                      })
-                    }
-                  >
-                    {t("Save", "保存")}
-                  </button>
-                </div>
-              </label>
+              {!central && (
+                <label>
+                  {t("Display name", "昵称")}
+                  <div className="row">
+                    <input
+                      value={alias}
+                      maxLength={48}
+                      onChange={(e) => rename(e.target.value)}
+                    />
+                    <button
+                      className="minor"
+                      onClick={() =>
+                        run(async () => {
+                          await call("rename", { alias });
+                          const next = { ...user, alias };
+                          write(active, next);
+                          cloud.setUser(next);
+                        })
+                      }
+                    >
+                      {t("Save", "保存")}
+                    </button>
+                  </div>
+                </label>
+              )}
               <div className="accountLinks">
                 {[
                   ["devices", t("Devices", "登录设备")],
                   ["versions", t("Version history", "历史版本")],
                   ["security", t("Account security", "账号安全")],
-                ].map(([key, label]) => (
-                  <button
-                    key={key}
-                    data-page={key}
-                    className="row"
-                    onClick={() => goTo(key)}
-                  >
-                    {label}
-                    <ChevronRight size={16} />
-                  </button>
-                ))}
+                ]
+                  .filter(([key]) => !central || key === "versions")
+                  .map(([key, label]) => (
+                    <button
+                      key={key}
+                      data-page={key}
+                      className="row"
+                      onClick={() => goTo(key)}
+                    >
+                      {label}
+                      <ChevronRight size={16} />
+                    </button>
+                  ))}
               </div>
               <button className="minor" onClick={() => run(() => cloud.end())}>
                 {t("Sign out", "退出登录")}
@@ -486,20 +522,20 @@ export function Account({ page, goTo, t, cloud, commit, bills }: any) {
                   type="password"
                   autoComplete="current-password"
                   placeholder={
-                    google ? "DELETE" : t("Current password", "当前密码")
+                    provider ? "DELETE" : t("Current password", "当前密码")
                   }
                   value={pass}
                   onChange={(e) => setPass(e.target.value)}
                 />
-                {google && (
+                {provider && (
                   <small>
                     {t(
-                      "Sign in with Google again, then type DELETE within 5 minutes.",
-                      "请重新使用 Google 登录，并在 5 分钟内输入 DELETE。",
+                      "Sign in with your provider again, then type DELETE within 5 minutes.",
+                      "请重新使用原授权方式登录，并在 5 分钟内输入 DELETE。",
                     )}
                   </small>
                 )}
-                {!google && (
+                {!provider && (
                   <>
                     <input
                       type="password"
