@@ -347,3 +347,66 @@ test("per-store erasure requires proof, preserves siblings and rejects stale upl
   );
   assert.equal((await request("save", { revision: 2, bills: [] })).status, 409);
 });
+test("asset app: fixed destinations, chunk integrity, scoped access and clear", async () => {
+  const call = setup(),
+    origin = "https://asset.3kkk.cn",
+    password = crypto.randomUUID();
+  const r = await call("/api/register", id, "", {
+    handle: "assets-case",
+    password,
+  });
+  const c = cookie(r),
+    uid = (await r.json()).user.id;
+  const send = (data, site = origin, path = "asset") =>
+    call("/api/" + path, site, c, { uid, ...data });
+  assert.match(
+    await (await call("/login?app=asset")).text(),
+    /const target='https:\/\/asset\.3kkk\.cn\/'/,
+  );
+  assert.equal((await call("/api/profile", origin, c)).status, 200);
+  for (const site of [subs, desktop, "https://copy.3kkk.cn"])
+    assert.equal((await send({}, site)).status, 403);
+  for (const path of ["account", "export", "copy", "desktop", "delete"])
+    assert.equal((await send({}, origin, path)).status, 403);
+  assert.equal((await send({ uid: "other" })).status, 401);
+  const book = {
+    version: 1,
+    assets: [
+      { name: "📷".repeat(520000), until: "2032-01-01" },
+      { deleted: true },
+    ],
+    categories: [],
+    inbox: [],
+  };
+  const payload = JSON.stringify(book);
+  assert.equal((await send({ version: 0, payload })).status, 200);
+  assert.equal(
+    (
+      await send({
+        version: 0,
+        payload: JSON.stringify({ ...book, assets: [] }),
+      })
+    ).status,
+    409,
+  );
+  assert.deepEqual(await (await send({ summary: true })).json(), {
+    count: 1,
+    dates: ["2032-01-01"],
+  });
+  assert.equal((await (await send({})).json()).payload, payload);
+  assert.equal(
+    (await (await send({}, id, "account")).json()).usage.asset.bytes,
+    Buffer.byteLength(payload),
+  );
+  assert.deepEqual((await (await send({}, id, "export")).json()).asset, book);
+  assert.equal(
+    (await send({ key: "asset", version: 1, password }, id, "clear-store"))
+      .status,
+    200,
+  );
+  assert.deepEqual(await (await send({})).json(), {
+    version: 2,
+    payload: "null",
+  });
+  assert.equal((await send({ version: 1, payload })).status, 409);
+});

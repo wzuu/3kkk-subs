@@ -1,3 +1,4 @@
+import { readAssets, writeAssets } from "./assets.js";
 import { usage,clearStore } from "./storage.js"
 import {accountPage} from './account.js'
 import {summary,desktop,cors} from './widgets.js'
@@ -112,7 +113,7 @@ async function api(req,env,url){
  check(caps[provider],'disabled',404)
  await limit('oauth:'+ip,30)
  let reason='start',retry=''
- try{return await oauth({remember:app=>{if(['copy','account-copy','subs','account','account-subs','security'].includes(app))retry='&app='+app},stage:value=>{reason=value},env,url,req,one,q,issue,token,hash,check,time,headers,provider,step})}
+ try{return await oauth({remember:app=>{if(['asset','account-asset','copy','account-copy','subs','account','account-subs','security'].includes(app))retry='&app='+app},stage:value=>{reason=value},env,url,req,one,q,issue,token,hash,check,time,headers,provider,step})}
  catch{
  // Only emit fixed stage codes. Never log request URLs, codes, tokens or provider responses.
  console.warn('oauth-failure',provider,reason)
@@ -125,7 +126,7 @@ async function api(req,env,url){
  }
  check(req.method==='POST','method',405)
  check((central||req.headers.get('Origin')===url.origin)&&req.headers.get('Content-Type')?.split(';')[0]==='application/json'&&req.headers.get('X-3KKK')==='1','origin',403)
- const size=path==='copy'?1800000:['desktop','save'].includes(path)?750000:9000
+ const size=path==='asset'?12*1024*1024:path==='copy'?1800000:['desktop','save'].includes(path)?750000:9000
  check(Number(req.headers.get('Content-Length')||0)<=size,'tooLarge',413)
  const stream=req.body?.getReader()
  check(stream)
@@ -209,6 +210,15 @@ async function api(req,env,url){
  return reply({revision:row.revision,changed:row.changed,bills:JSON.parse(row.payload)})
  }
  await limit('user:'+u.id,160,60)
+ if(central&&path==='asset'){
+ if(data.summary===true){
+ const row=await one('SELECT summary FROM asset_books WHERE uid=?',u.id)
+ return reply(JSON.parse(row?.summary||'{}'))
+ }
+ if(data.payload===undefined)return reply(await readAssets(q,u.id,Number.isSafeInteger(data.version)?data.version:-1))
+ check(typeof data.payload==='string')
+ return reply(await writeAssets(env.DB,q,check,u.id,data.version,data.payload))
+ }
  if(central&&(path==='desktop'||path==='copy')){
  // Select only fixed table names. Manual snapshots are independent of live updates.
  const table=path==='copy'?'copy_libraries':data.live===true?'desktop_sync':'desktop_configs'
@@ -245,7 +255,8 @@ async function api(req,env,url){
  const backup=await one('SELECT payload FROM desktop_configs WHERE uid=?',u.id)
  const library=await one("SELECT payload FROM copy_libraries WHERE uid=?",u.id)
  const {payload,...personal}=profile
- return reply({profile:personal,copy:library?JSON.parse(library.payload):null,bills:JSON.parse(payload),desktop:desktop?JSON.parse(desktop.payload):null,backup:backup?JSON.parse(backup.payload):null})
+ const assets=await readAssets(q,u.id)
+ return reply({profile:personal,asset:JSON.parse(assets.payload||'null'),copy:library?JSON.parse(library.payload):null,bills:JSON.parse(payload),desktop:desktop?JSON.parse(desktop.payload):null,backup:backup?JSON.parse(backup.payload):null})
  }
  if(path==='account'){
  const devices=(await q('SELECT id,created,device,expires FROM sessions WHERE uid=? AND expires>? ORDER BY created DESC',u.id,time).all()).results
@@ -318,7 +329,7 @@ export default {
  return env.ASSETS.fetch(new Request(url.origin+asset))
  }
  if(url.pathname.startsWith('/api/')){
- const allowed=origin===url.origin||(origin==='https://copy.3kkk.cn'&&['/api/profile','/api/copy'].includes(url.pathname))||(origin==='https://subs.3kkk.cn'&&!['/api/desktop','/api/copy','/api/export','/api/clear-store'].includes(url.pathname))||(origin===desktop&&['/api/widget-ticket','/api/profile','/api/logout','/api/desktop'].includes(url.pathname))
+ const allowed=origin===url.origin||(origin==='https://asset.3kkk.cn'&&['/api/profile','/api/asset'].includes(url.pathname))||(origin==='https://copy.3kkk.cn'&&['/api/profile','/api/copy'].includes(url.pathname))||(origin==='https://subs.3kkk.cn'&&!['/api/asset','/api/desktop','/api/copy','/api/export','/api/clear-store'].includes(url.pathname))||(origin===desktop&&['/api/widget-ticket','/api/profile','/api/logout','/api/desktop'].includes(url.pathname))
  if(!allowed&&(origin||req.method!=='GET'))return reply({error:'origin'},403)
  const extra={'Vary':'Origin','Access-Control-Allow-Origin':origin||url.origin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-3KKK'}
  const res=req.method==='OPTIONS'?new Response(null,{status:204}):await dispatch()

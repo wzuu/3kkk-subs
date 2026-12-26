@@ -1,3 +1,4 @@
+import { writeAssets } from "./assets.js";
 // Report payload bytes, including historical copies. No document content leaves D1.
 export async function usage(one, uid) {
   const parts = await Promise.all(
@@ -20,12 +21,17 @@ export async function usage(one, uid) {
     FROM users WHERE id=?`,
     uid,
   );
-  return { desktop, backup, subs, copy };
+  const asset = (await one(
+    "SELECT version,bytes FROM asset_books WHERE uid=?",
+    uid,
+  )) || { version: 0, bytes: 0 };
+  return { desktop, backup, subs, copy, asset };
 }
 
 // Keep monotonic versions after erasure so a stale tab cannot restore cleared data.
 export async function clearStore({ key, version }, uid, time, q, db, check) {
   check(Number.isSafeInteger(version) && version >= 0);
+  if (key === "asset") return writeAssets(db, q, check, uid, version, null);
   if (key === "subs") {
     // Replace content before the revision trigger can snapshot it. Every
     // statement is scoped to this user and the version shown at confirmation.

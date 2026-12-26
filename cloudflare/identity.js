@@ -3,6 +3,8 @@ export function identity(url) {
   const app = url.searchParams.get("app");
   const target = destination(app);
   const route = [
+    "asset",
+    "account-asset",
     "copy",
     "account-copy",
     "subs",

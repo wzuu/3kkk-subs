@@ -2,11 +2,13 @@ import { destination } from "./destinations.js";
 export function accountPage(url) {
   const nonce = crypto.randomUUID();
   const app =
-    url.searchParams.get("app") === "copy"
-      ? "copy"
-      : url.searchParams.get("app") === "subs"
-        ? "subs"
-        : "home";
+    url.searchParams.get("app") === "asset"
+      ? "asset"
+      : url.searchParams.get("app") === "copy"
+        ? "copy"
+        : url.searchParams.get("app") === "subs"
+          ? "subs"
+          : "home";
   return new Response(
     `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>三块 · 账户中心</title>
@@ -58,7 +60,7 @@ dialog::backdrop{background:#14213c55;backdrop-filter:blur(5px)}dialog .actions{
 <div data-panel="sessions" hidden><section><h2>登录设备</h2><p>移除设备后，该设备需要重新登录。</p><div id="devices"></div></section>
 <section><h2>当前浏览器</h2><p>退出后此浏览器上的三块站点将切换到游客模式。</p><button id="logout">退出当前浏览器</button></section>
 <section><h2>退出全部设备</h2><p>包括当前浏览器。请先确认修改已同步。</p><button class="danger" id="all">退出全部设备</button></section></div>
-<div data-panel="data" hidden><section><h2>云端存储</h2><p>显示已同步到云端的资料大小和版本，不含本机草稿、游客数据或尚未上传的改动。桌面和手动备份可分别清理。</p><div id="stores"></div><button id="refreshStores">刷新状态</button></section><section><h2>导出个人数据</h2><p>下载账户资料、当前账单、复制资料、桌面设置和手动备份。文件可能包含位置与金额，请妥善保管。</p><button id="export">下载 JSON 文件</button></section>
+<div data-panel="data" hidden><section><h2>云端存储</h2><p>显示已同步到云端的资料大小和版本，不含本机草稿、游客数据或尚未上传的改动。桌面和手动备份可分别清理。</p><div id="stores"></div><button id="refreshStores">刷新状态</button></section><section><h2>导出个人数据</h2><p>下载账户资料、当前账单、资产与票据、复制资料、桌面设置和手动备份。文件可能包含位置与金额，请妥善保管。</p><button id="export">下载 JSON 文件</button></section>
 <section><h2>注销账户</h2><p>永久删除云端资料、账单、桌面配置与备份，并退出全部设备。浏览器中的游客数据不会被删除。</p><button class="danger" id="remove">注销账户</button></section></div>
 </article></main>
 <p id="loading">正在读取账户…</p>
@@ -67,7 +69,7 @@ dialog::backdrop{background:#14213c55;backdrop-filter:blur(5px)}dialog .actions{
 const el=id=>document.getElementById(id)
 let uid,provider,task
 const tell=text=>{el('status').textContent=text}
-const login='/login?app=${app === "copy" ? "account-copy" : app === "subs" ? "account-subs" : "account"}'
+const login='/login?app=${app === "asset" ? "account-asset" : app === "copy" ? "account-copy" : app === "subs" ? "account-subs" : "account"}'
 async function api(path,data){
  const r=await fetch('/api/'+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json','X-3KKK':'1'},body:data&&JSON.stringify({...data,uid})})
  const json=await r.json()
@@ -98,7 +100,7 @@ function confirmAction(title,details,fn,proof=false){
 }
 el('cancel').onclick=()=>el('modal').close()
 el('approve').onsubmit=run(async()=>{const value=el('proof').value;el('proof').value='';el('modal').close();await task(value)})
-const labels={desktop:'个人起始页',backup:'起始页手动备份',subs:'三块订阅',copy:'Copy 常用语'}
+const labels={desktop:'个人起始页',backup:'起始页手动备份',subs:'三块订阅',copy:'Copy 常用语',asset:'三块资产（含票据）'}
 function formatSize(n){return n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB'}
 function renderUsage(usage){
  el('stores').replaceChildren(...Object.entries(labels).map(([key,label])=>{
