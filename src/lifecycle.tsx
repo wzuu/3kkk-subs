@@ -1,3 +1,4 @@
+import { Columns } from "./ui";
 import { BillRow } from "./ui";
 import React, { useState } from "react";
 import { iso, today, local } from "./model";
@@ -77,7 +78,15 @@ export function Center({
           [t("Snoozed", "稍后提醒"), list.filter((x: any) => x.sleeping)],
         ];
   return (
-    <>
+    <Columns
+      splitAt={
+        1 +
+        Math.max(
+          1,
+          Math.ceil(groups.filter(([, rows]: any) => rows.length).length / 2),
+        )
+      }
+    >
       <div className="plain">
         {[
           t("All", "全部"),
@@ -168,7 +177,7 @@ export function Center({
           "关闭应用后如需提醒，请导入系统日历。导出的事件不会自动同步。",
         )}
       </small>
-    </>
+    </Columns>
   );
 }
 export function PolicyInputs({ policy: p, set, t, time, clock }: any) {

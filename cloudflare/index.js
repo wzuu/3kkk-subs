@@ -61,7 +61,9 @@ async function api(req,env,url){
  const sessionToken=req.headers.get('cookie')?.match(central?/(?:^|;\s*)__Host-3kkk=([a-f0-9]{64})(?:;|$)/:/(?:^|;\s*)__Host-subs=([a-f0-9]{64})(?:;|$)/)?.[1]
  async function session(){
  if(!sessionToken)return null
- return one('SELECT s.id AS sid,u.id,u.alias,u.handle,u.revision,u.changed,s.prefs FROM sessions s JOIN users u ON s.uid=u.id WHERE digest=? AND expires>?',await hash(sessionToken),time)
+ const who=await one('SELECT s.id AS sid,u.id,u.alias,a.url AS avatar,u.handle,u.revision,u.changed,s.prefs FROM sessions s JOIN users u ON s.uid=u.id LEFT JOIN account_avatars a ON a.uid=u.id WHERE digest=? AND expires>?',await hash(sessionToken),time)
+ if(who&&!who.avatar&&/^github:\d+$/.test(who.handle))who.avatar='https://avatars.githubusercontent.com/u/'+who.handle.slice(7)+'?s=96'
+ return who
  }
  async function issue(uid,recovery,redirect=false){
  const id=token(12),raw=token()
@@ -109,7 +111,7 @@ async function api(req,env,url){
  check(caps[provider],'disabled',404)
  await limit('oauth:'+ip,30)
  let reason='start',retry=''
- try{return await oauth({remember:app=>{if(['subs','account','account-subs','security'].includes(app))retry='&app='+app},stage:value=>{reason=value},env,url,req,one,q,issue,token,hash,check,time,headers,provider,step})}
+ try{return await oauth({remember:app=>{if(['copy','account-copy','subs','account','account-subs','security'].includes(app))retry='&app='+app},stage:value=>{reason=value},env,url,req,one,q,issue,token,hash,check,time,headers,provider,step})}
  catch{
  // Only emit fixed stage codes. Never log request URLs, codes, tokens or provider responses.
  console.warn('oauth-failure',provider,reason)
@@ -118,11 +120,11 @@ async function api(req,env,url){
  }
  if(central&&path==='profile'&&req.method==='GET'){
  const user=await session()
- return reply({user:user?{id:user.id,alias:user.alias}:null})
+ return reply({user:user?{id:user.id,alias:user.alias,...(user.avatar?{avatar:user.avatar}:{})}:null})
  }
  check(req.method==='POST','method',405)
  check((central||req.headers.get('Origin')===url.origin)&&req.headers.get('Content-Type')?.split(';')[0]==='application/json'&&req.headers.get('X-3KKK')==='1','origin',403)
- const size=['desktop','save'].includes(path)?750000:9000
+ const size=path==='copy'?1800000:['desktop','save'].includes(path)?750000:9000
  check(Number(req.headers.get('Content-Length')||0)<=size,'tooLarge',413)
  const stream=req.body?.getReader()
  check(stream)
@@ -206,15 +208,21 @@ async function api(req,env,url){
  return reply({revision:row.revision,changed:row.changed,bills:JSON.parse(row.payload)})
  }
  await limit('user:'+u.id,160,60)
- if(central&&path==='desktop'){
+ if(central&&(path==='desktop'||path==='copy')){
  // Select only fixed table names. Manual snapshots are independent of live updates.
- const table=data.live===true?'desktop_sync':'desktop_configs'
+ const table=path==='copy'?'copy_libraries':data.live===true?'desktop_sync':'desktop_configs'
  if(data.payload===undefined){
  const row=await one('SELECT version,CASE WHEN version=? THEN NULL ELSE payload END AS payload FROM '+table+' WHERE uid=?',Number.isSafeInteger(data.version)?data.version:-1,u.id)
  return reply(row||{version:0})
  }
  const version=z.number().int().nonnegative().parse(data.version)
- const payload=z.string().min(2).max(700000).parse(data.payload)
+ const payload=z.string().min(2).max(path==='copy'?1550000:700000).parse(data.payload)
+ if(path==='copy'){
+ check(encoder.encode(payload).length<=1550000,'tooLarge',413)
+ let library
+ try{library=JSON.parse(payload)}catch{fail('invalid')}
+ check(Array.isArray(library?.items)&&Array.isArray(library.groups))
+ }
  const saved=version===0?
  await one('INSERT OR IGNORE INTO '+table+'(uid,version,payload) VALUES(?,1,?) RETURNING version',u.id,payload):
  await one('UPDATE '+table+' SET payload=?,version=version+1 WHERE uid=? AND version=? RETURNING version',payload,u.id,version)
@@ -234,8 +242,9 @@ async function api(req,env,url){
  const profile=await one('SELECT handle,alias,created,payload FROM users WHERE id=?',u.id)
  const desktop=await one('SELECT payload FROM desktop_sync WHERE uid=?',u.id)
  const backup=await one('SELECT payload FROM desktop_configs WHERE uid=?',u.id)
+ const library=await one("SELECT payload FROM copy_libraries WHERE uid=?",u.id)
  const {payload,...personal}=profile
- return reply({profile:personal,bills:JSON.parse(payload),desktop:desktop?JSON.parse(desktop.payload):null,backup:backup?JSON.parse(backup.payload):null})
+ return reply({profile:personal,copy:library?JSON.parse(library.payload):null,bills:JSON.parse(payload),desktop:desktop?JSON.parse(desktop.payload):null,backup:backup?JSON.parse(backup.payload):null})
  }
  if(path==='account'){
  const devices=(await q('SELECT id,created,device,expires FROM sessions WHERE uid=? AND expires>? ORDER BY created DESC',u.id,time).all()).results
@@ -303,7 +312,7 @@ export default {
  return env.ASSETS.fetch(new Request(url.origin+asset))
  }
  if(url.pathname.startsWith('/api/')){
- const allowed=origin===url.origin||(origin==='https://subs.3kkk.cn'&&url.pathname!=='/api/desktop')||(origin===desktop&&['/api/widget-ticket','/api/profile','/api/logout','/api/desktop'].includes(url.pathname))
+ const allowed=origin===url.origin||(origin==='https://copy.3kkk.cn'&&['/api/profile','/api/copy'].includes(url.pathname))||(origin==='https://subs.3kkk.cn'&&!['/api/desktop','/api/copy','/api/export'].includes(url.pathname))||(origin===desktop&&['/api/widget-ticket','/api/profile','/api/logout','/api/desktop'].includes(url.pathname))
  if(!allowed&&(origin||req.method!=='GET'))return reply({error:'origin'},403)
  const extra={'Vary':'Origin','Access-Control-Allow-Origin':origin||url.origin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-3KKK'}
  const res=req.method==='OPTIONS'?new Response(null,{status:204}):await dispatch()

@@ -199,3 +199,19 @@ export function BillRow({
     </button>
   );
 }
+
+export function Columns({
+  children,
+  splitAt,
+}: {
+  children: React.ReactNode;
+  splitAt: number;
+}) {
+  const sections = React.Children.toArray(children);
+  return (
+    <>
+      <div className="splitPane">{sections.slice(0, splitAt)}</div>
+      <div className="splitPane">{sections.slice(splitAt)}</div>
+    </>
+  );
+}

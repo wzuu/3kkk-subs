@@ -2,7 +2,14 @@ import { destination } from "./destinations.js";
 export function identity(url) {
   const app = url.searchParams.get("app");
   const target = destination(app);
-  const route = ["subs", "account", "account-subs", "security"].includes(app)
+  const route = [
+    "copy",
+    "account-copy",
+    "subs",
+    "account",
+    "account-subs",
+    "security",
+  ].includes(app)
     ? app
     : "home";
   const nonce = crypto.randomUUID();

@@ -10,8 +10,6 @@ import {
   paidHistory,
   aggregate,
   between,
-  plusDays,
-  rollingEnd,
   unpaidFrom,
 } from "./engine";
 import { start, iso, local, today } from "./model";
@@ -511,13 +509,21 @@ function Stats({ bills, config, configure, t, history, open }: any) {
         const entries = [...paid, ...pending];
         return { paid, pending, entries, total: sum(entries), date: from };
       }),
-    [bills, config],
+    [bills, config, history],
   );
   const shown = months.slice(0, year ? 12 : 6);
   const selected = shown[pick];
-  const list = year ? months.flatMap((m) => m.entries) : selected.entries;
-  const total = sum(list),
-    paid = sum(year ? months[0].paid : selected.paid);
+  const period = year
+    ? {
+        date: months[0].date,
+        paid: months.flatMap((m) => m.paid),
+        pending: months.flatMap((m) => m.pending),
+        entries: months.flatMap((m) => m.entries),
+        total: sum(months.flatMap((m) => m.entries)),
+      }
+    : selected;
+  const { entries: list, total } = period;
+  const paid = sum(period.paid);
   const max = Math.max(...shown.map((m) => m.total), 1);
   const grouped = new Map<number, any[]>();
   for (const entry of list) {
@@ -569,124 +575,128 @@ function Stats({ bills, config, configure, t, history, open }: any) {
           )[b.frequency] || 0),
       0,
     );
-  const next30 = sum(
-    bills.flatMap((b: any) =>
-      between(b, unpaidFrom(b, today), plusDays(today, 30)),
-    ),
-  );
-  const next12 = sum(
-    bills.flatMap((b: any) => between(b, unpaidFrom(b, today), rollingEnd())),
-  );
   const name = (i: number) =>
     shown[i].date.toLocaleDateString(t("en-US", "zh-CN"), { month: "short" });
   const yearLabel = t("12 months incl. this month", "含本月的 12 个月");
   return (
     <>
-      <section className="statHead">
-        <div className="row">
-          <span>{year ? yearLabel : name(pick) + t(" spending", "支出")}</span>
-          <GlassTabs
-            className="periodGlass"
-            surface="liquid"
-            size="sm"
-            aria-label={t("Period", "周期")}
-            value={year ? "y" : "m"}
-            options={[
-              { value: "m", label: t("Month", "月度") },
-              { value: "y", label: t("Year", "年度") },
-            ]}
-            onValueChange={(v) => {
-              setYear(v === "y");
-              select(0);
-            }}
-          />
-        </div>
-        <strong>{fmt(total)}</strong>
-        <small>
-          {t("Paid", "已付")} {fmt(paid)}　{t("Upcoming", "待付")}{" "}
-          {fmt(sum(year ? months.flatMap((m) => m.pending) : selected.pending))}
-        </small>
-      </section>
-      <div className="paper forecast">
-        <div className="row">
-          <b>{t("Spending forecast", "支出趋势")}</b>
-          <small aria-live="polite">
-            {name(pick)} · {fmt(selected.total)}
-          </small>
-        </div>
-        <div className="bars">
-          {shown.map((m, i) => (
-            <button
-              key={i}
-              aria-pressed={i === pick}
-              aria-label={name(i) + " " + fmt(m.total)}
-              onClick={() => select(i)}
-            >
-              <i style={{ height: Math.max(4, (100 * m.total) / max) }} />
-              {year ? m.date.getMonth() + 1 : name(i)}
-            </button>
-          ))}
-        </div>
-      </div>
-      <Insights
-        month={months[0]}
-        {...{ bills, history, config, configure, fmt, sum, t, open }}
-      />
-      <div className="paper breakdown">
-        <b>{t("By category", "类别分布")}</b>
-        <div className="split">
-          {categories.map((c) => (
-            <i key={c.key} style={{ flex: c.amount }} />
-          ))}
-        </div>
-        {categories.map((c) => (
-          <div key={c.key} className="row">
-            <i />
-            {c.name}
-            <small>{total ? Math.round((c.amount * 100) / total) : 0}%</small>
-            <b>{fmt(c.amount)}</b>
-          </div>
-        ))}
-      </div>
-      <section className="menuGroup">
-        <h2>{t("Largest expenses", "支出排行")}</h2>
-        <div className="menu">
-          {!items.length && (
-            <p className="noReminders">
-              {t("No spending in this period.", "该时段暂无支出。")}
-            </p>
-          )}
-          {items.slice(0, 5).map(({ b, cost }: any) => (
-            <BillRow
-              className="billRow"
-              key={b.id}
-              onClick={() => (b.archived ? null : open(b))}
-              disabled={b.archived}
-              b={b}
-              amount={fmt(cost)}
+      <div className="splitPane">
+        <section className="statHead">
+          <div className="row">
+            <span>
+              {year ? yearLabel : name(pick) + t(" spending", "支出")}
+            </span>
+            <GlassTabs
+              className="periodGlass"
+              surface="liquid"
+              size="sm"
+              aria-label={t("Period", "周期")}
+              value={year ? "y" : "m"}
+              options={[
+                { value: "m", label: t("Month", "月度") },
+                { value: "y", label: t("Year", "年度") },
+              ]}
+              onValueChange={(v) => {
+                setYear(v === "y");
+                select(0);
+              }}
             />
+          </div>
+          <strong>{fmt(total)}</strong>
+          <small>
+            {t("Paid", "已付")} {fmt(paid)}　{t("Upcoming", "待付")}{" "}
+            {fmt(sum(period.pending))}
+          </small>
+        </section>
+        <div className="paper forecast">
+          <div className="row">
+            <b>{t("Spending forecast", "支出趋势")}</b>
+            <small aria-live="polite">
+              {name(pick)} · {fmt(selected.total)}
+            </small>
+          </div>
+          <div className="bars">
+            {shown.map((m, i) => (
+              <button
+                key={i}
+                aria-pressed={i === pick}
+                aria-label={name(i) + " " + fmt(m.total)}
+                onClick={() => select(i)}
+              >
+                <i style={{ height: Math.max(4, (100 * m.total) / max) }} />
+                {year ? m.date.getMonth() + 1 : name(i)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="splitPane">
+        <Insights
+          year={year}
+          month={period}
+          {...{ bills, history, config, configure, fmt, sum, t, open }}
+        />
+        <div className="paper breakdown">
+          <b>{t("By category", "类别分布")}</b>
+          <div className="split">
+            {categories.map((c) => (
+              <i key={c.key} style={{ flex: c.amount }} />
+            ))}
+          </div>
+          {categories.map((c) => (
+            <div key={c.key} className="row">
+              <i />
+              {c.name}
+              <small>{total ? Math.round((c.amount * 100) / total) : 0}%</small>
+              <b>{fmt(c.amount)}</b>
+            </div>
           ))}
         </div>
-      </section>
-      <section className="paper outlook">
-        {[
-          [t("Monthly cost · subscriptions", "订阅月均成本"), avg],
-          [t("Annual cost · subscriptions", "订阅年均成本"), avg * 12],
-          [t("Due in 30 days", "未来 30 天待付"), next30],
-          [t("Due in 12 months", "未来 12 个月待付"), next12],
-        ].map(([k, v]: any) => (
-          <div className="row" key={k}>
-            {k}
-            <b>{fmt(v)}</b>
+        <section className="menuGroup">
+          <h2>{t("Largest expenses", "支出排行")}</h2>
+          <div className="menu">
+            {!items.length && (
+              <p className="noReminders">
+                {t("No spending in this period.", "该时段暂无支出。")}
+              </p>
+            )}
+            {items.slice(0, 5).map(({ b, cost }: any) => (
+              <BillRow
+                className="billRow"
+                key={b.id}
+                onClick={() => (b.archived ? null : open(b))}
+                disabled={b.archived}
+                b={b}
+                amount={fmt(cost)}
+              />
+            ))}
           </div>
-        ))}
-      </section>
-      <small className="caption">
-        {t(
-          "Includes recorded payments this month and upcoming charges. Forecasts cover all categories. The calendar excludes optional manual renewals.",
-          "预测包含本月实际付款及未来待扣款。待付预测包含全部类别，日历首页金额不含手动续费预估。",
-        )}
-      </small>
+        </section>
+        <section className="paper outlook">
+          {[
+            year
+              ? [t("Annual cost · subscriptions", "订阅年均成本"), avg * 12]
+              : [t("Monthly cost · subscriptions", "订阅月均成本"), avg],
+            [
+              year
+                ? t("Due · 12 months", "年度待付")
+                : name(pick) + t(" due", "待付"),
+              sum(period.pending),
+            ],
+          ].map(([k, v]: any) => (
+            <div className="row" key={k}>
+              {k}
+              <b>{fmt(v)}</b>
+            </div>
+          ))}
+        </section>
+        <small className="caption">
+          {t(
+            "Includes payments and upcoming charges for the selected period. Forecasts cover all categories. The calendar excludes optional manual renewals.",
+            "预测包含所选时段实际付款及未来待扣款。待付预测包含全部类别，日历首页金额不含手动续费预估。",
+          )}
+        </small>
+      </div>
     </>
   );
 }
@@ -697,6 +707,7 @@ function Insights({
   config,
   configure,
   month,
+  year,
   fmt,
   sum,
   t,
@@ -704,8 +715,14 @@ function Insights({
 }: any) {
   const [editBudget, show] = useState(false),
     [field, group] = useState("purpose");
-  const budget = config.budgets?.[config.base] || 0;
-  const [value, set] = useState(String(budget || ""));
+  const limit = config.budgets?.[config.base] || 0;
+  const budget = limit * (year ? 12 : 1);
+  const end = start(month.date, year ? 12 : 1);
+  const current = +month.date === +start(today, 0);
+  const inPeriod = (date?: string) =>
+    date && date >= iso(month.date) && date < iso(end);
+
+  const [value, set] = useState(String(limit || ""));
   const active = bills.filter(
     (b: any) => !b.archived && !b.canceled && !b.paused && b.renewal !== "end",
   );
@@ -723,21 +740,20 @@ function Insights({
     names.set(key, [...(names.get(key) || []), b]);
   }
   const duplicates = [...names.values()].filter((v) => v.length > 1);
-  const ym = iso(today).slice(0, 7);
-  const prev = history.filter((p: any) =>
-    p.paidAt.startsWith(iso(start(today, -1)).slice(0, 7)),
+  const previous = iso(start(month.date, year ? -12 : -1));
+  const prev = history.filter(
+    (p: any) => p.paidAt >= previous && p.paidAt < iso(month.date),
   );
   const spent = sum(month.paid);
   const stopped = bills.filter(
-    (b: any) =>
-      b.stopped?.startsWith(ym) && !b.archived && b.frequency !== "Once",
+    (b: any) => inPeriod(b.stopped) && !b.archived && b.frequency !== "Once",
   );
   const avoided = sum(
     stopped.flatMap((b: any) =>
       between(
         { ...b, paused: false, canceled: false, renewal: "auto" },
-        today,
-        rollingEnd(),
+        current ? today : month.date,
+        end,
       ),
     ),
   );
@@ -745,7 +761,15 @@ function Insights({
   return (
     <section className="paper stacked insights">
       <div className="row">
-        <b>{t("This month’s budget", "本月预算")}</b>
+        <b>
+          {year
+            ? t("Annual budget · monthly × 12", "年度预算 · 月限额 × 12")
+            : current
+              ? t("This month’s budget", "本月预算")
+              : month.date.toLocaleDateString(t("en-US", "zh-CN"), {
+                  month: "short",
+                }) + t(" budget", "预算")}
+        </b>
         <button className="minor" onClick={() => show(!editBudget)}>
           {budget ? fmt(budget) : t("Set budget", "设置预算")}
         </button>
@@ -803,11 +827,20 @@ function Insights({
       ))}
       <small>
         {t("Includes manual renewals. ", "含手动续费预估。")}
-        {prev.length
-          ? t("Paid vs last full month ", "已付与上月全月相比 ") +
-            (delta > 0 ? "+" : "") +
-            fmt(delta)
-          : t("No recorded payments last month.", "上月暂无付款记录。")}
+        {!current
+          ? null
+          : prev.length
+            ? (year
+                ? t("Paid vs previous 12 months ", "已付与前 12 个月相比 ")
+                : t("Paid vs last full month ", "已付与上月全月相比 ")) +
+              (delta > 0 ? "+" : "") +
+              fmt(delta)
+            : year
+              ? t(
+                  "No payments in previous 12 months.",
+                  "前 12 个月暂无付款记录。",
+                )
+              : t("No recorded payments last month.", "上月暂无付款记录。")}
       </small>
       <div className="plain">
         {[t("Purpose", "用途分类"), t("Payment channel", "付款方式")].map(
@@ -831,17 +864,14 @@ function Insights({
           </div>
         ))}
       <small>
-        {t("Added this month ", "本月新增 ")}
-        {bills.filter((b: any) => b.created?.startsWith(ym)).length} ·{" "}
+        {t("Added in period ", "期间新增 ")}
+        {bills.filter((b: any) => inPeriod(b.created)).length} ·{" "}
         {t("Renewal stopped ", "停止续费 ")}
         {stopped.length}
       </small>
       {!!stopped.length && (
         <small>
-          {t(
-            "Estimated charges avoided over 12 months ",
-            "预计未来 12 个月节省 ",
-          )}
+          {t("Estimated savings this period ", "期间预计节省 ")}
           {fmt(avoided)}
         </small>
       )}

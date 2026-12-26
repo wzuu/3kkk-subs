@@ -245,3 +245,48 @@ test("account exports omit secrets and are limited to the account center", async
   ]);
   assert.deepEqual(result.bills, []);
 });
+test("Copy shares identity but can only access its own versioned library", async () => {
+  const call = setup(),
+    origin = "https://copy.3kkk.cn";
+  const r = await call("/api/register", id, "", {
+    handle: "copy-check",
+    password: crypto.randomUUID(),
+  });
+  const c = cookie(r),
+    uid = (await r.json()).user.id;
+  const data = {
+    uid,
+    version: 0,
+    payload: JSON.stringify({ items: [], groups: [] }),
+  };
+  assert.equal((await call("/api/profile", origin, c)).status, 200);
+  for (const path of [
+    "session",
+    "desktop",
+    "account",
+    "export",
+    "pull",
+    "delete",
+  ])
+    assert.equal((await call("/api/" + path, origin, c, data)).status, 403);
+  for (const site of [subs, desktop])
+    assert.equal((await call("/api/copy", site, c, data)).status, 403);
+  assert.equal(
+    (await call("/api/copy", origin, c, { ...data, uid: "other" })).status,
+    401,
+  );
+  assert.equal((await call("/api/copy", origin, c, data)).status, 200);
+  assert.equal((await call("/api/copy", origin, c, data)).status, 409);
+  assert.equal(
+    (await (await call("/api/copy", origin, c, { uid })).json()).payload,
+    data.payload,
+  );
+  assert.deepEqual(
+    (await (await call("/api/export", id, c, { uid })).json()).copy,
+    JSON.parse(data.payload),
+  );
+  assert.match(
+    await (await call("/login?app=copy")).text(),
+    /const target='https:\/\/copy\.3kkk\.cn\/'/,
+  );
+});

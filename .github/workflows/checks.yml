@@ -23,6 +23,7 @@ jobs:
           curl --retry 10 --retry-connrefused --retry-delay 1 --fail http://localhost:4412/api/health
           TEST_CONFLICT=1 python tests/browser.py
           python tests/width.py
+          python tests/rotation.py
           python tests/states.py
           python tests/navigation.py
           python tests/trials.py

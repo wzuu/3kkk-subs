@@ -54,6 +54,37 @@ with sync_playwright() as w:
         for size in [(768,1024),(1024,768),(844,390),(390,844)]:
             resize(*size)
             expect(root).to_have_attribute("data-screen", name)
+    resize(844,390)
+    for screen in ("calendar", "stats", "alerts", "me"):
+        page.locator(f'.island [data-page="{screen}"]').click()
+        expect(root).to_have_attribute("data-screen",screen)
+        panes = page.locator(".calendarOverview,.calendarAgenda,.splitPane")
+        expect(panes).to_have_count(2)
+        for index in (0,1):
+            pane = panes.nth(index)
+            other = panes.nth(1-index)
+            before = other.evaluate("el=>el.scrollTop")
+            assert pane.evaluate("el=>{el.scrollTop=60;return el.scrollTop>0 || el.scrollHeight<=el.clientHeight}")
+            assert other.evaluate("el=>el.scrollTop")==before
+            assert page.evaluate("scrollY===0 && document.documentElement.scrollHeight===innerHeight")
+            pane.evaluate("el=>el.scrollTop=0")
+        if screen=="stats":
+            insights=page.locator(".insights")
+            expect(insights).to_contain_text("本月预算")
+            page.locator(".bars button").nth(1).click()
+            expect(insights).not_to_contain_text("本月预算")
+            page.get_by_text("年度",exact=True).click()
+            expect(insights).to_contain_text("年度预算")
+            expect(page.locator(".outlook")).to_contain_text("年度待付")
+            expect(insights).to_contain_text(page.locator(".statHead strong").inner_text())
+            page.get_by_text("月度",exact=True).click()
+            expect(insights).to_contain_text("本月预算")
+    page.locator(".menu [data-page=preferences]").first.click()
+    page.locator(".pageTitle.sub").wait_for()
+    for theme in ("深色","浅色"):
+        page.get_by_text(theme,exact=True).first.click()
+        page.wait_for_timeout(350)
+        assert page.evaluate("""new Set(Array.from(document.querySelectorAll("html,main,.pageTitle.sub"),el=>getComputedStyle(el).backgroundColor)).size===1""")
     assert not errors, errors
     print("Rotation, selected day, draft and navigation passed")
     browser.close()

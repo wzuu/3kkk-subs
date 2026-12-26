@@ -288,11 +288,10 @@ export default function CalendarPage({
                     onClick={() => {
                       choose(d);
                       if (!split) show("day");
-                      else if (
-                        detail.current &&
-                        detail.current.getBoundingClientRect().top < 0
-                      )
-                        detail.current.scrollIntoView({ block: "start" });
+                      else
+                        detail.current
+                          ?.closest(".calendarAgenda")
+                          ?.scrollTo({ top: 0 });
                     }}
                   >
                     {n ? (

@@ -51,3 +51,7 @@ GET /api/health 检查 D1 可读性并显示上次调度时间（Unix 秒）。�
 ## 登录与账户管理
 
 访客使用 /login，根路径保留为兼容入口。默认登录后返回 https://3kkk.cn/ ，订阅站使用 /login?app=subs。密码和 OAuth 共用固定回跳列表，新增站点需明确添加来源及目的地，不接受任意回跳网址。注册及重置密码后需先保存一次性恢复密钥。已登录用户通过 /account 管理账户，从订阅站访问使用 /account?app=subs。OAuth 提供方的回调地址保持不变。标识使用两库 public/bills.svg 与对应的 Apple 触屏图标。
+
+### Copy 与账户头像
+
+已有数据库先执行 cloudflare/copy.sql，再发布账户 Worker。新数据库使用 schema.sql。copy.3kkk.cn 通过 /login?app=copy 返回，/api/copy 按会话和用户 ID 隔离资料。版本不符返回 409。账户导出包含 Copy 资料，注销账户时级联删除。头像仅接受 GitHub 或 Google 返回的受信任地址，无头像时使用三块图标。

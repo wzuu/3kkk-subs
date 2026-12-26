@@ -1,3 +1,4 @@
+import { Columns } from "./ui";
 import React, { useState, useEffect } from "react";
 import {
   CalendarDays,
@@ -246,7 +247,9 @@ export function Menu({ t, cloud, base, count, zh }: any) {
     ],
   ];
   return (
-    <>
+    <Columns
+      splitAt={cloud.uid || location.hostname === "subs.3kkk.cn" ? 2 : 1}
+    >
       {!cloud.uid && location.hostname === "subs.3kkk.cn" && (
         <button
           className="identity"
@@ -302,7 +305,7 @@ export function Menu({ t, cloud, base, count, zh }: any) {
           </div>
         </section>
       ))}
-    </>
+    </Columns>
   );
 }
 export function Welcome({ t, setZh, zh, persist, bills, guide, Logo }: any) {

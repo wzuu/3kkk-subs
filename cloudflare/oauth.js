@@ -139,7 +139,7 @@ export async function oauth({
   }
   check(res.ok);
   stage("identity");
-  let id, name;
+  let id, name, picture;
   if (google) {
     const { payload } = await jwtVerify(result.id_token, keys, {
       issuer: ["accounts.google.com", "https://accounts.google.com"],
@@ -151,6 +151,7 @@ export async function oauth({
       payload.nonce === nonce && payload.sub && payload.email_verified === true,
     );
     id = "google:" + payload.sub;
+    picture = payload.picture;
     name = payload.name || "Google";
   } else {
     check(result.access_token);
@@ -166,6 +167,7 @@ export async function oauth({
     const profile = await info.json();
     check(Number.isSafeInteger(profile.id) && profile.id > 0);
     id = "github:" + profile.id;
+    picture = profile.avatar_url;
     name = profile.name || profile.login || "GitHub";
   }
   stage("account");
@@ -179,10 +181,29 @@ export async function oauth({
     time,
     time,
   ).run();
+  const uid = (await one("SELECT id FROM users WHERE handle=?", id)).id;
+  if (
+    typeof picture === "string" &&
+    picture.length <= 2048 &&
+    URL.canParse(picture)
+  ) {
+    const src = new URL(picture);
+    const valid = google
+      ? /^lh[0-9]+\.googleusercontent\.com$/.test(src.hostname)
+      : src.hostname === "avatars.githubusercontent.com";
+    if (
+      valid &&
+      src.protocol === "https:" &&
+      !src.username &&
+      !src.password &&
+      !src.port
+    )
+      await q(
+        "INSERT OR REPLACE INTO account_avatars(uid,url) VALUES(?,?)",
+        uid,
+        src.href,
+      ).run();
+  }
   stage("session");
-  return issue(
-    (await one("SELECT id FROM users WHERE handle=?", id)).id,
-    null,
-    destination(subs ? "subs" : app),
-  );
+  return issue(uid, null, destination(subs ? "subs" : app));
 }

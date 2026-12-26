@@ -1,4 +1,4 @@
-/* Keep one DOM and one scroll owner when rotating or resizing. */
+/* Keep one DOM and stable controls when rotating or resizing. */
 .calendarLayout,
 .calendarOverview,
 .calendarAgenda {
@@ -90,38 +90,59 @@
   display: grid;
   align-content: center;
 }
-.appRoot[data-layout="split"][data-screen="stats"] .settingsBody > .statHead {
-  grid-column: 1;
+
+.splitPane {
+  display: contents;
 }
-.appRoot[data-layout="split"][data-screen="stats"] .forecast {
-  grid-area: 2/1;
+html:has(.appRoot[data-layout="split"]),
+.appRoot[data-layout="split"],
+.appRoot[data-layout="split"] .pageTitle.sub {
+  background: var(--base);
+  backdrop-filter: none;
 }
-.appRoot[data-layout="split"][data-screen="stats"] .breakdown {
-  grid-area: 1/2/3/3;
-}
-.appRoot[data-layout="split"][data-screen="stats"] .insights {
-  grid-area: 3/1;
-}
-.appRoot[data-layout="split"][data-screen="stats"] .menuGroup {
-  grid-area: 3/2/6/3;
-}
-.appRoot[data-layout="split"][data-screen="stats"] .outlook {
-  grid-area: 4/1;
-}
-.appRoot[data-layout="split"][data-screen="stats"] .caption {
-  grid-area: 5/1;
-}
-.appRoot[data-layout="split"]:is([data-screen="alerts"], [data-screen="me"])
-  .settingsBody
-  > :not(.menuGroup),
-.appRoot[data-layout="split"] .settingsBody > .blank {
-  grid-column: 1/-1;
-}
-.appRoot[data-layout="split"][data-screen="me"]
-  .settingsBody:has(> .menuGroup:first-child)
-  > .menuGroup:last-child {
-  grid-column: 1;
-  grid-row: 2;
+.appRoot[data-layout="split"]:is(
+    [data-screen="calendar"],
+    [data-screen="stats"],
+    [data-screen="me"],
+    [data-screen="alerts"]
+  ) {
+  height: 100dvh;
+  min-height: 0;
+  padding-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  & .appPage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  & .pageTitle {
+    flex-shrink: 0;
+  }
+  & :is(.calendarLayout, .appPage .settingsBody) {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    overflow: clip;
+  }
+  & :is(.splitPane, .calendarOverview, .calendarAgenda) {
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding: 3px 4px calc(var(--safeB) + 104px);
+  }
+  & .splitPane {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    & > * {
+      flex-shrink: 0;
+    }
+  }
 }
 .appRoot[data-layout="split"]:not(
     :is(
@@ -134,12 +155,6 @@
     )
   ) {
   max-width: 660px;
-}
-@media (min-height: 760px) {
-  .appRoot[data-layout="split"] .calendarOverview {
-    position: sticky;
-    top: var(--safeT);
-  }
 }
 @media (max-height: 520px) {
   .appRoot[data-layout="split"] {
@@ -172,4 +187,9 @@
   .calendar .day {
     height: 60px;
   }
+}
+.appRoot[data-layout="split"] .settingsBody > .blank {
+  grid-column: 1 / -1;
+  overflow-y: auto;
+  padding-bottom: calc(104px + var(--safeB));
 }

@@ -1,6 +1,10 @@
 // Only known entry points may receive completed sign-ins.
 export function destination(app) {
   switch (app) {
+    case "copy":
+      return "https://copy.3kkk.cn/";
+    case "account-copy":
+      return "https://id.3kkk.cn/account?app=copy";
     case "subs":
       return "https://subs.3kkk.cn/";
     case "account-subs":
